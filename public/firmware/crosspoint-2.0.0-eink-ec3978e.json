@@ -1,0 +1,2 @@
+{"name": "CrossPoint 2.0.0 + Pantallas eink + reposo", "version": "2.0.0-eink (ec3978e)", "committed": "2026-12-04T12:28:43-05:00",
+ "notes": "Añade la pantalla de reposo: al dormir muestra las pantallas marcadas «En reposo» en la web y se actualiza sola cada 5–60 min sin encender la interfaz. Código: rama eink-client, commit ec3978e."}

@@ -1,6 +1,20 @@
 {
   "builds": [
     {
+      "file": "crosspoint-2.0.0-eink-ec3978e.bin",
+      "size": 5415744,
+      "chip": "ESP32-S3",
+      "sha256": "da55950311e8182eb9d0a23726eabd81be45e0ea9bf3e82afb1b6ca2f5d5fc41",
+      "md5": "7978574a588af8a0453c4495cfe8eb0d",
+      "version": "2.0.0-eink (ec3978e)",
+      "project": "arduino-lib-builder",
+      "built": "Jul 20 2026 10:51:03",
+      "name": "CrossPoint 2.0.0 + Pantallas eink + reposo",
+      "committed": "2026-12-04T12:28:43-05:00",
+      "notes": "A\u00f1ade la pantalla de reposo: al dormir muestra las pantallas marcadas \u00abEn reposo\u00bb en la web y se actualiza sola cada 5\u201360 min sin encender la interfaz. C\u00f3digo: rama eink-client, commit ec3978e.",
+      "date": "2026-12-04 12:28"
+    },
+    {
       "file": "crosspoint-2.0.0-eink-f455cbe.bin",
       "size": 5407504,
       "chip": "ESP32-S3",
