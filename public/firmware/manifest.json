@@ -1,3 +1,18 @@
 {
-  "builds": []
+  "builds": [
+    {
+      "file": "crosspoint-2.0.0-eink-f455cbe.bin",
+      "size": 5407504,
+      "chip": "ESP32-S3",
+      "sha256": "2cd93d80d5075e8170c37597eefcf38eab7c6600997cfe0b0eac8f22762622dc",
+      "md5": "079bd1d63c87fbb554dd8a45a814a0e1",
+      "version": "2.0.0-eink (f455cbe)",
+      "project": "arduino-lib-builder",
+      "built": "Jul 20 2026 10:51:03",
+      "name": "CrossPoint 2.0.0 + Pantallas eink",
+      "committed": "2026-12-04T08:43:45-05:00",
+      "notes": "CrossPoint 2.0.0 oficial con el cliente de eink.negentropix.app (Transferir archivos \u2192 Pantallas eink). C\u00f3digo: rama eink-client, commit f455cbe.",
+      "date": "2026-12-04 08:43"
+    }
+  ]
 }
