@@ -5,11 +5,12 @@ from datetime import UTC, datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from ..auth import CurrentPrincipal
 from ..config import Settings, get_settings
 from ..feed import SCREEN_TYPES, build_feed
+from ..presets import PRESETS, clean_options
 from ..security import normalize_code
 from .device import issue_device_token
 
@@ -78,6 +79,8 @@ class Screen(BaseModel):
     body: str | None = Field(default=None, max_length=4000)
     # type "data": which data item it shows.
     sourceId: str | None = Field(default=None, max_length=40)
+    # Ready-made screens: their settings (e.g. {"limit": 5}), see presets.py.
+    options: dict[str, int] | None = None
 
     @field_validator("type")
     @classmethod
@@ -85,6 +88,12 @@ class Screen(BaseModel):
         if v not in SCREEN_TYPES:
             raise ValueError(f"unknown screen type {v}")
         return v
+
+    @model_validator(mode="after")
+    def tidy(self) -> "Screen":
+        preset = PRESETS.get(self.type)
+        self.options = clean_options(preset, self.options) if preset and preset.options else None
+        return self
 
 
 class DeviceSettings(BaseModel):

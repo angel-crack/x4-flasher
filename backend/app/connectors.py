@@ -97,7 +97,7 @@ async def access_headers(conn: dict, db, auth0: Auth0Client | None, box: SecretB
 
 
 async def fetch(conn: dict, path: str, *, db, http: httpx.AsyncClient, auth0: Auth0Client | None, box: SecretBox,
-                settings: Settings) -> tuple[int, object]:
+                settings: Settings, max_bytes: int = MAX_RESPONSE_BYTES) -> tuple[int, object]:
     """GET base_url + path. Returns (HTTP status, parsed JSON or text)."""
     url = join_url(conn["baseUrl"], path)
     await check_target(url, settings)
@@ -108,8 +108,8 @@ async def fetch(conn: dict, path: str, *, db, http: httpx.AsyncClient, auth0: Au
             body = b""
             async for chunk in r.aiter_bytes():
                 body += chunk
-                if len(body) > MAX_RESPONSE_BYTES:
-                    raise ConnectorError(f"Response larger than {MAX_RESPONSE_BYTES // 1024} KB")
+                if len(body) > max_bytes:
+                    raise ConnectorError(f"Response larger than {max_bytes // 1024} KB")
             status, ctype = r.status_code, r.headers.get("content-type", "")
     except httpx.HTTPError as exc:
         raise ConnectorError(f"Request failed ({exc.__class__.__name__})") from exc

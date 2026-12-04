@@ -22,6 +22,7 @@ from fastapi import Request
 
 from .config import Settings
 from .connectors import ConnectorError, fetch, select
+from .presets import APPS, PRESETS, Ctx, preset_screen
 
 MAX_LINES = 40
 LINE_CHARS = 120
@@ -35,9 +36,7 @@ SCREEN_TYPES = {
     "status": "Estado del lector",
     "text": "Texto libre",
     "data": "Un dato de tus conexiones",
-    "negentropix.agenda": "Negentropix · agenda de hoy",
-    "negentropix.tickets": "Negentropix · tickets abiertos",
-    "life.money": "MyLife · gastos del mes",
+    **{p.type: f"{APPS[p.app]['name']} · {p.label}" for p in PRESETS.values()},
 }
 
 DEFAULT_SCREENS = [{"type": "status"}]
@@ -74,12 +73,16 @@ async def build_feed(request: Request, device: dict, settings: Settings, now_utc
     now = now_utc.astimezone(tz)
     screens = prefs.get("screens") or DEFAULT_SCREENS
     data = await _screens_data(request, device, screens)
+    ctx = Ctx(request, device["ownerSub"], now)
+    presets = await asyncio.gather(*(preset_screen(ctx, s) for s in screens if s.get("type") in PRESETS))
+    built = iter(presets)
     return {
         "v": 1,
         "serverTime": now.isoformat(timespec="seconds"),
         "refreshMinutes": int(prefs.get("refreshMinutes") or settings.default_refresh_minutes),
         "device": {"id": device["_id"], "name": device.get("name") or ""},
-        "screens": [build_screen(s, device, now, data.get(s.get("sourceId"))) for s in screens],
+        "screens": [next(built) if s.get("type") in PRESETS else build_screen(s, device, now, data.get(s.get("sourceId")))
+                    for s in screens],
     }
 
 

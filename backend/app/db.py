@@ -36,3 +36,5 @@ async def ensure_indexes(db: AsyncDatabase) -> None:
     await db.oauthStates.create_index([("expiresAt", ASCENDING)], expireAfterSeconds=0, name="ttl")
     await db.connections.create_index([("ownerSub", ASCENDING), ("name", ASCENDING)], name="owner_name")
     await db.sources.create_index([("ownerSub", ASCENDING), ("name", ASCENDING)], name="owner_name")
+    # Ready-made screens, cached a few minutes (Mongo drops them once stale).
+    await db.presetCache.create_index([("expiresAt", ASCENDING)], expireAfterSeconds=0, name="ttl")

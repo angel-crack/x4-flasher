@@ -32,6 +32,11 @@ Hecha con **React + Vite + Fluent UI 9** (web) y **FastAPI + MongoDB** (`backend
 - **Respaldos**: el firmware activo como `.bin` reinstalable, o un volcado completo de 16 MB.
 - **Restaurar** un volcado completo (con confirmación escrita).
 - **Monitor serie** para ver los logs de tu firmware.
+- **Lectores** (en eink.negentropix.app): emparejar el X4, conectar Negentropix y MyLife con un clic y elegir sus pantallas.
+  Hay pantallas listas que el servidor arma con tus datos y deja en pocas líneas (`backend/app/presets.py`):
+  Negentropix → Agenda, Tickets abiertos, Mis tareas; MyLife → Saldos, Gastos del mes, Últimos movimientos, Deudas.
+  Se guardan 5 minutos por persona y opciones, así los lectores pueden preguntar seguido sin cargar las apps.
+  “Probar con un lector simulado” deja verlas sin el aparato.
 
 ## Publicarlo
 

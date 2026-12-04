@@ -11,7 +11,7 @@ from .auth import TokenVerifier
 from .auth0 import Auth0Client
 from .config import get_settings
 from .db import connect, ensure_indexes
-from .routers import connections, device, devices, health, me, sources
+from .routers import connections, device, devices, health, me, presets, sources
 from .secrets_box import SecretBox
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
@@ -45,7 +45,7 @@ def create_app() -> FastAPI:
     settings = get_settings()
     docs = None if settings.environment == "production" else "/api/docs"
     app = FastAPI(title="eink API", lifespan=lifespan, docs_url=docs, redoc_url=None, openapi_url=None if docs is None else "/api/openapi.json")
-    for r in (health.router, me.router, device.router, devices.router, connections.router, sources.router):
+    for r in (health.router, me.router, device.router, devices.router, connections.router, sources.router, presets.router):
         app.include_router(r)
     if settings.static_dir.is_dir():
         # The web app (flasher + device management). API routes above take precedence.
