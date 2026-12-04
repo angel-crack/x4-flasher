@@ -245,6 +245,12 @@ function buildOtaSector(existing, seq) {
 // --- Flasher session --------------------------------------------------------
 
 const READ_BLOCK = 256;
+// Packets the stub may send before waiting for our ACK. With 1, every 256
+// bytes costs a full USB round trip (~10 KB/s). Keeping several small packets
+// in flight hides that latency while each packet stays small enough not to be
+// cut short (the 4 KB-packet drops seen on USB-Serial-JTAG in Chrome). If a
+// fast read ever fails, the session falls back to 1 for good.
+const READ_IN_FLIGHT_FAST = 16;
 const READ_TIMEOUT_MS = 3000;
 export const ESPRESSIF_VID = 0x303a;
 
@@ -261,6 +267,7 @@ export class X4Session {
     this.loader = null;
     this.layout = null;
     this.info = null;
+    this.readInFlight = READ_IN_FLIGHT_FAST;
   }
 
   get connected() { return !!this.loader; }
@@ -309,11 +316,11 @@ export class X4Session {
     await lo.writeReg(RTC + 0xb8, 0);
   }
 
-  /** Small-packet flash read (256 B, one in flight), MD5-checked by the stub. */
+  /** Small-packet flash read (256 B packets, several in flight), MD5-checked by the stub. */
   async readFlash(addr, size, onProgress) {
     const lo = this.loader;
     const words = (...v) => v.reduce((pkt, x) => lo._appendArray(pkt, lo._intToByteArray(x)), new Uint8Array(0));
-    await lo.checkCommand('read flash', lo.ESP_READ_FLASH, words(addr, size, READ_BLOCK, 1));
+    await lo.checkCommand('read flash', lo.ESP_READ_FLASH, words(addr, size, READ_BLOCK, this.readInFlight));
     const data = new Uint8Array(size);
     let got = 0;
     while (got < size) {
@@ -336,7 +343,12 @@ export class X4Session {
         return await this.readFlash(addr, size, onProgress);
       } catch (err) {
         if (i >= attempts) throw err;
-        this.log(`Reintentando lectura en ${hex(addr)} (${err.message})`);
+        if (this.readInFlight > 1) {
+          this.readInFlight = 1;
+          this.log(`La lectura rápida falló en ${hex(addr)} (${err.message}); sigo en modo seguro (más lento).`);
+        } else {
+          this.log(`Reintentando lectura en ${hex(addr)} (${err.message})`);
+        }
         await new Promise((r) => setTimeout(r, 500));
         try { await this.loader.transport.flushInput(); } catch { /* ignore */ }
       }
