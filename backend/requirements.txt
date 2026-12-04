@@ -1,0 +1,6 @@
+fastapi>=0.115,<1
+uvicorn[standard]>=0.32,<1
+pymongo>=4.13,<5
+pydantic-settings>=2.6,<3
+pyjwt[crypto]>=2.10,<3
+tzdata>=2025.2

@@ -1,0 +1,25 @@
+# eink on the Negentropix server (/home/deploy/eink). A separate compose project,
+# so Negentropix deploys (which overwrite /opt/negentropix files) never touch it.
+# It joins the Negentropix network to reach `mongo`, and Caddy (the `web`
+# container there) reaches it as `eink-app:8000`.
+#
+# Secrets live in /home/deploy/eink/.env on the server (never in git).
+name: eink
+
+services:
+  eink-app:
+    image: ghcr.io/angel-crack/eink:${IMAGE_TAG:-latest}
+    container_name: eink-app
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      ENVIRONMENT: production
+      AUTH_MODE: auth0
+      MONGO_DB: eink
+    networks:
+      - negentropix
+
+networks:
+  negentropix:
+    name: negentropix_default
+    external: true

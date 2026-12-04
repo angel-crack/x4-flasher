@@ -1,0 +1,286 @@
+import { useCallback, useEffect, useState } from 'react';
+import {
+  Badge, Button, Card, CardHeader, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle,
+  Dropdown, Field, Input, MessageBar, MessageBarBody, Option, Spinner, SpinButton, Text, Textarea, Tooltip,
+  makeStyles, tokens,
+} from '@fluentui/react-components';
+import {
+  Add20Regular, ArrowDown20Regular, ArrowUp20Regular, Battery820Regular, Delete20Regular, Edit20Regular,
+  Eye20Regular, LinkSquare20Regular, PersonCircle24Regular, Save20Regular, TabletSpeaker24Regular,
+} from '@fluentui/react-icons';
+import Section from './Section.jsx';
+import { useApi, useAuth } from '../auth.jsx';
+import { useDialog } from './useDialog.jsx';
+
+const useStyles = makeStyles({
+  list: { display: 'flex', flexDirection: 'column', gap: '12px' },
+  row: { display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' },
+  meta: { display: 'flex', gap: '14px', flexWrap: 'wrap', color: tokens.colorNeutralForeground3 },
+  muted: { color: tokens.colorNeutralForeground3 },
+  screen: { display: 'grid', gridTemplateColumns: '1fr auto', gap: '8px', padding: '10px', alignItems: 'start' },
+  screenFields: { display: 'flex', flexDirection: 'column', gap: '8px' },
+  screenBtns: { display: 'flex', flexDirection: 'column' },
+  code: { fontFamily: tokens.fontFamilyMonospace, fontSize: '28px', letterSpacing: '6px', textAlign: 'center' },
+  paper: {
+    width: '300px', aspectRatio: '480 / 800', margin: '0 auto', padding: '22px', boxSizing: 'border-box',
+    backgroundColor: '#e9e7e1', color: '#111', borderRadius: '6px', border: '10px solid #2a2a2a',
+    fontFamily: 'Georgia, serif', overflow: 'hidden', display: 'flex', flexDirection: 'column', gap: '8px',
+  },
+  paperTitle: { fontSize: '20px', fontWeight: 700, borderBottom: '2px solid #111', paddingBottom: '6px' },
+  paperLine: { fontSize: '15px', lineHeight: 1.35 },
+  pager: { display: 'flex', justifyContent: 'center', gap: '8px', alignItems: 'center', marginTop: '10px' },
+});
+
+const rel = (iso) => {
+  if (!iso) return 'nunca';
+  const s = (Date.now() - new Date(iso).getTime()) / 1000;
+  if (s < 90) return 'hace un momento';
+  if (s < 5400) return `hace ${Math.round(s / 60)} min`;
+  if (s < 129600) return `hace ${Math.round(s / 3600)} h`;
+  return new Date(iso).toLocaleDateString();
+};
+
+export default function DevicesPage() {
+  const s = useStyles();
+  const auth = useAuth();
+  const api = useApi();
+  const [devices, setDevices] = useState(null);
+  const [types, setTypes] = useState([]);
+  const [error, setError] = useState(null);
+  const [pairOpen, setPairOpen] = useState(false);
+  const [editing, setEditing] = useState(null);
+  const [preview, setPreview] = useState(null);
+  const { ask, element: dialog } = useDialog();
+
+  const load = useCallback(async () => {
+    try {
+      const [d, t] = await Promise.all([api('devices'), api('devices/screen-types')]);
+      setDevices(d);
+      setTypes(t);
+      setError(null);
+    } catch (e) {
+      setError(e.message);
+      setDevices([]);
+    }
+  }, [api]);
+
+  useEffect(() => { if (auth.signedIn) load(); }, [auth.signedIn, load]);
+
+  if (!auth.available) {
+    return (
+      <Section icon={<TabletSpeaker24Regular />} title="Tus lectores" description="La gestión de lectores necesita el servidor de eink.negentropix.app.">
+        <MessageBar intent="info"><MessageBarBody>{auth.loading ? 'Comprobando el servidor…' : 'Esta copia de la web no tiene servidor (por ejemplo, GitHub Pages). El flasher sí funciona.'}</MessageBarBody></MessageBar>
+      </Section>
+    );
+  }
+  if (auth.loading) return <Spinner label="Cargando…" />;
+  if (!auth.signedIn) {
+    return (
+      <Section icon={<PersonCircle24Regular />} title="Inicia sesión" description="Entra con tu cuenta de Negentropix para emparejar y gestionar tus lectores.">
+        <div className={s.row}><Button appearance="primary" onClick={auth.login}>Iniciar sesión</Button></div>
+      </Section>
+    );
+  }
+
+  const remove = async (d) => {
+    const go = await ask({
+      title: `¿Olvidar “${d.name}”?`,
+      body: <p>Su token deja de funcionar al momento. Para volver a usarlo tendrás que emparejarlo otra vez.</p>,
+      actions: [{ label: 'Cancelar', value: false }, { label: 'Olvidar', appearance: 'primary' }],
+    });
+    if (!go) return;
+    await api(`devices/${d.id}`, { method: 'DELETE' }).catch((e) => setError(e.message));
+    load();
+  };
+
+  return (
+    <div className={s.list}>
+      <Section
+        icon={<TabletSpeaker24Regular />}
+        title="Tus lectores"
+        description="Cada lector emparejado pide sus pantallas a este servidor cada pocos minutos."
+        action={<Button appearance="primary" style={{ whiteSpace: 'nowrap' }} icon={<Add20Regular />} onClick={() => setPairOpen(true)}>Emparejar lector</Button>}
+      >
+        {error && <MessageBar intent="error"><MessageBarBody>{error}</MessageBarBody></MessageBar>}
+        {devices === null ? <Spinner size="tiny" label="Cargando lectores…" />
+          : devices.length === 0 ? (
+            <MessageBar intent="info"><MessageBarBody>Todavía no tienes lectores. Pulsa <strong>Emparejar lector</strong>.</MessageBarBody></MessageBar>
+          ) : devices.map((d) => (
+            <Card key={d.id} appearance="outline">
+              <CardHeader
+                header={<Text weight="semibold" size={400}>{d.name}</Text>}
+                description={
+                  <div className={s.meta}>
+                    <span>{d.model || 'modelo desconocido'}</span>
+                    <span>{d.firmware || 'firmware ?'}</span>
+                    {d.battery != null && <span><Battery820Regular /> {d.battery} %</span>}
+                    <span>Última conexión: {rel(d.lastSeenAt)}</span>
+                  </div>
+                }
+                action={d.lastSeenAt && Date.now() - new Date(d.lastSeenAt) < 3600e3 ? <Badge color="success">En línea</Badge> : <Badge appearance="outline">Sin conexión</Badge>}
+              />
+              <div className={s.row}>
+                <Button icon={<Edit20Regular />} onClick={() => setEditing(d)}>Pantallas</Button>
+                <Button icon={<Eye20Regular />} onClick={async () => setPreview({ device: d, feed: await api(`devices/${d.id}/feed`), page: 0 })}>Vista previa</Button>
+                <Button appearance="subtle" icon={<Delete20Regular />} onClick={() => remove(d)}>Olvidar</Button>
+              </div>
+            </Card>
+          ))}
+      </Section>
+
+      {pairOpen && <PairDialog onClose={(changed) => { setPairOpen(false); if (changed) load(); }} />}
+      {editing && <ScreensDialog device={editing} types={types} onClose={(changed) => { setEditing(null); if (changed) load(); }} />}
+      {preview && <PreviewDialog preview={preview} setPreview={setPreview} />}
+      {dialog}
+    </div>
+  );
+}
+
+function PairDialog({ onClose }) {
+  const s = useStyles();
+  const api = useApi();
+  const [code, setCode] = useState('');
+  const [name, setName] = useState('Mi X4 Pro');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+
+  // Without pairing firmware yet, the web can play the reader's part to try the flow.
+  const simulate = async () => {
+    const r = await fetch('api/device/pair', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: 'simulado', firmware: 'navegador' }) });
+    setCode((await r.json()).code);
+  };
+
+  const claim = async () => {
+    setBusy(true);
+    try {
+      await api('devices/claim', { method: 'POST', body: { code, name } });
+      onClose(true);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog open onOpenChange={(_, d) => !d.open && onClose(false)}>
+      <DialogSurface>
+        <DialogBody>
+          <DialogTitle>Emparejar un lector</DialogTitle>
+          <DialogContent className={s.list}>
+            <Text>En el X4 Pro, abre <strong>Ajustes → eink.negentropix.app → Emparejar</strong>. Verás un código de 6 letras; escríbelo aquí. Caduca a los 10 minutos.</Text>
+            <Field label="Código del lector">
+              <Input className={s.code} value={code} maxLength={8} onChange={(_, d) => setCode(d.value.toUpperCase())} placeholder="ABC234" />
+            </Field>
+            <Field label="Nombre"><Input value={name} onChange={(_, d) => setName(d.value)} /></Field>
+            {error && <MessageBar intent="error"><MessageBarBody>{error}</MessageBarBody></MessageBar>}
+            <Text size={200} className={s.muted}>
+              ¿Tu firmware aún no empareja? <Button size="small" appearance="transparent" icon={<LinkSquare20Regular />} onClick={simulate}>Simular un lector</Button>
+            </Text>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => onClose(false)}>Cancelar</Button>
+            <Button appearance="primary" disabled={code.length < 4 || busy} onClick={claim}>{busy ? 'Emparejando…' : 'Emparejar'}</Button>
+          </DialogActions>
+        </DialogBody>
+      </DialogSurface>
+    </Dialog>
+  );
+}
+
+function ScreensDialog({ device, types, onClose }) {
+  const s = useStyles();
+  const api = useApi();
+  const [name, setName] = useState(device.name);
+  const [refresh, setRefresh] = useState(device.settings.refreshMinutes || 15);
+  const [screens, setScreens] = useState(device.settings.screens?.length ? device.settings.screens : [{ type: 'status' }]);
+  const [error, setError] = useState(null);
+  const label = (t) => types.find((x) => x.type === t)?.label || t;
+
+  const update = (i, patch) => setScreens((l) => l.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+  const move = (i, dir) => setScreens((l) => {
+    const n = [...l];
+    [n[i], n[i + dir]] = [n[i + dir], n[i]];
+    return n;
+  });
+
+  const save = async () => {
+    try {
+      await api(`devices/${device.id}`, { method: 'PATCH', body: { name, settings: { refreshMinutes: refresh, screens } } });
+      onClose(true);
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+
+  return (
+    <Dialog open onOpenChange={(_, d) => !d.open && onClose(false)}>
+      <DialogSurface style={{ maxWidth: 640 }}>
+        <DialogBody>
+          <DialogTitle>{device.name} · pantallas</DialogTitle>
+          <DialogContent className={s.list}>
+            <div className={s.row}>
+              <Field label="Nombre" style={{ flex: 1 }}><Input value={name} onChange={(_, d) => setName(d.value)} /></Field>
+              <Field label="Actualizar cada (min)">
+                <SpinButton value={refresh} min={1} max={1440} onChange={(_, d) => setRefresh(d.value ?? (parseInt(d.displayValue, 10) || refresh))} />
+              </Field>
+            </div>
+            {screens.map((sc, i) => (
+              <Card key={i} appearance="outline" className={s.screen}>
+                <div className={s.screenFields}>
+                  <Dropdown value={label(sc.type)} selectedOptions={[sc.type]} onOptionSelect={(_, d) => update(i, { type: d.optionValue })}>
+                    {types.map((t) => <Option key={t.type} value={t.type}>{t.label}</Option>)}
+                  </Dropdown>
+                  {sc.type === 'text' && (
+                    <>
+                      <Input placeholder="Título" value={sc.title || ''} onChange={(_, d) => update(i, { title: d.value })} />
+                      <Textarea placeholder="Texto (una línea por renglón)" value={sc.body || ''} onChange={(_, d) => update(i, { body: d.value })} resize="vertical" />
+                    </>
+                  )}
+                </div>
+                <div className={s.screenBtns}>
+                  <Tooltip content="Subir" relationship="label"><Button appearance="subtle" icon={<ArrowUp20Regular />} disabled={i === 0} onClick={() => move(i, -1)} /></Tooltip>
+                  <Tooltip content="Bajar" relationship="label"><Button appearance="subtle" icon={<ArrowDown20Regular />} disabled={i === screens.length - 1} onClick={() => move(i, 1)} /></Tooltip>
+                  <Tooltip content="Quitar" relationship="label"><Button appearance="subtle" icon={<Delete20Regular />} onClick={() => setScreens((l) => l.filter((_, j) => j !== i))} /></Tooltip>
+                </div>
+              </Card>
+            ))}
+            <div><Button icon={<Add20Regular />} disabled={screens.length >= 20} onClick={() => setScreens((l) => [...l, { type: 'text', title: '', body: '' }])}>Añadir pantalla</Button></div>
+            {error && <MessageBar intent="error"><MessageBarBody>{error}</MessageBarBody></MessageBar>}
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => onClose(false)}>Cancelar</Button>
+            <Button appearance="primary" icon={<Save20Regular />} onClick={save}>Guardar</Button>
+          </DialogActions>
+        </DialogBody>
+      </DialogSurface>
+    </Dialog>
+  );
+}
+
+function PreviewDialog({ preview, setPreview }) {
+  const s = useStyles();
+  const { feed, page } = preview;
+  const screen = feed.screens[page];
+  return (
+    <Dialog open onOpenChange={(_, d) => !d.open && setPreview(null)}>
+      <DialogSurface style={{ maxWidth: 420 }}>
+        <DialogBody>
+          <DialogTitle>{preview.device.name} · vista previa</DialogTitle>
+          <DialogContent>
+            <div className={s.paper}>
+              <div className={s.paperTitle}>{screen.title}</div>
+              {screen.lines.map((l, i) => <div key={i} className={s.paperLine}>{l || ' '}</div>)}
+            </div>
+            <div className={s.pager}>
+              <Button size="small" disabled={page === 0} onClick={() => setPreview({ ...preview, page: page - 1 })}>Anterior</Button>
+              <Text size={200}>{page + 1} / {feed.screens.length} · refresco {feed.refreshMinutes} min</Text>
+              <Button size="small" disabled={page >= feed.screens.length - 1} onClick={() => setPreview({ ...preview, page: page + 1 })}>Siguiente</Button>
+            </div>
+          </DialogContent>
+          <DialogActions><Button appearance="primary" onClick={() => setPreview(null)}>Cerrar</Button></DialogActions>
+        </DialogBody>
+      </DialogSurface>
+    </Dialog>
+  );
+}

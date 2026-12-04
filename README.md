@@ -1,8 +1,10 @@
-# X4 Flasher
+# eink · X4 Flasher
+
+Web y API de **eink.negentropix.app**: flashea tu Xteink X4 Pro desde el navegador y gestiona los lectores que consultan datos de Negentropix y MyLife. Despliegue y API del lector: [docs/deploy.md](docs/deploy.md).
 
 Web app para instalar y gestionar el firmware de un **Xteink X4 Pro** (ESP32-S3) desde el navegador, por USB, sin instalar nada. Funciona en **Chrome o Edge** de escritorio (Web Serial).
 
-Hecha con **React + Vite + Fluent UI 9**.
+Hecha con **React + Vite + Fluent UI 9** (web) y **FastAPI + MongoDB** (`backend/`), en una sola imagen Docker.
 
 ## Estructura
 
@@ -14,7 +16,9 @@ Hecha con **React + Vite + Fluent UI 9**.
 | `src/App.jsx` | Página principal |
 | `public/firmware/` | Catálogo de "Mis builds" (`.bin` + `manifest.json`) |
 | `scripts/make_manifest.py` | Genera `manifest.json` leyendo cada `.bin` |
-| `.github/workflows/deploy.yml` | Compila tu firmware (opcional), compila la web y la publica en Pages |
+| `backend/` | API: login Auth0, lectores, emparejamiento y feed |
+| `infra/prod/` | Docker Compose, deploy y backups en el EC2 |
+| `.github/workflows/deploy.yml` | Tests, compila tu firmware (opcional), imagen ARM64 y deploy al EC2 |
 
 ## Qué hace
 
@@ -29,15 +33,13 @@ Hecha con **React + Vite + Fluent UI 9**.
 - **Restaurar** un volcado completo (con confirmación escrita).
 - **Monitor serie** para ver los logs de tu firmware.
 
-## Publicarlo en GitHub Pages
+## Publicarlo
 
-1. Sube esta carpeta a un repositorio de GitHub (por ejemplo `x4-flasher`). En cuentas gratuitas, Pages necesita que el repo sea **público**.
-2. En el repo: **Settings → Pages → Source: GitHub Actions**.
-3. Haz push a `main`. El workflow `Build & deploy` publica la web en `https://<usuario>.github.io/x4-flasher/`.
+Ver [docs/deploy.md](docs/deploy.md). Cada push a `main` corre los tests, construye la imagen y la despliega en el servidor.
 
 ## Que compile tu firmware automáticamente
 
-En **Settings → Secrets and variables → Actions → Variables** del repo del flasher:
+En **Settings → Secrets and variables → Actions → Variables** de este repo:
 
 | Variable | Ejemplo | Para qué |
 |---|---|---|
@@ -53,16 +55,7 @@ Cualquier `.bin` que pongas en `public/firmware/` también aparece en el catálo
 
 ## Probarlo en local
 
-```bash
-npm install
-python3 scripts/make_manifest.py public/firmware
-npm run dev
-# abre http://localhost:5173 en Chrome
-```
-
-`npm run build` genera la web final en `dist/`.
-
-Web Serial solo funciona en `https://` o `localhost`.
+Ver la sección *Desarrollo en local* de [docs/deploy.md](docs/deploy.md). Web Serial solo funciona en `https://` o `localhost`.
 
 ## Avisos
 

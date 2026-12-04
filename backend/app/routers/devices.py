@@ -1,0 +1,124 @@
+"""Managing readers from the web app (signed-in person)."""
+
+import secrets
+from datetime import UTC, datetime
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from pydantic import BaseModel, Field, field_validator
+
+from ..auth import CurrentPrincipal
+from ..config import Settings, get_settings
+from ..feed import SCREEN_TYPES, build_feed
+from ..security import normalize_code
+from .device import issue_device_token
+
+router = APIRouter(prefix="/api/devices", tags=["devices"])
+
+
+def public(d: dict) -> dict:
+    return {
+        "id": d["_id"], "name": d.get("name", ""), "model": d.get("model", ""), "firmware": d.get("firmware", ""),
+        "battery": d.get("battery"), "createdAt": d.get("createdAt"), "lastSeenAt": d.get("lastSeenAt"),
+        "settings": d.get("settings") or {},
+    }
+
+
+async def owned(request: Request, principal, device_id: str) -> dict:
+    d = await request.app.state.db.devices.find_one({"_id": device_id, "ownerSub": principal.sub})
+    if not d:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Device not found")
+    return d
+
+
+@router.get("")
+async def list_devices(request: Request, principal: CurrentPrincipal) -> list[dict]:
+    cur = request.app.state.db.devices.find({"ownerSub": principal.sub}).sort("createdAt", 1)
+    return [public(d) async for d in cur]
+
+
+@router.get("/screen-types")
+async def screen_types(principal: CurrentPrincipal) -> list[dict]:
+    return [{"type": k, "label": v} for k, v in SCREEN_TYPES.items()]
+
+
+class ClaimRequest(BaseModel):
+    code: str = Field(min_length=4, max_length=20)
+    name: str = Field(default="Mi X4 Pro", max_length=60)
+
+
+@router.post("/claim", status_code=status.HTTP_201_CREATED)
+async def claim(body: ClaimRequest, request: Request, principal: CurrentPrincipal) -> dict:
+    """Links the reader showing `code` to the signed-in person."""
+    db = request.app.state.db
+    now = datetime.now(UTC)
+    p = await db.pairings.find_one({"code": normalize_code(body.code), "expiresAt": {"$gt": now}, "deviceId": {"$exists": False}})
+    if not p:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Código no válido o caducado. Pide uno nuevo en el lector.")
+    token, token_hash = issue_device_token()
+    device = {
+        "_id": f"dev_{secrets.token_hex(8)}", "ownerSub": principal.sub, "name": body.name.strip() or "Mi X4 Pro",
+        "model": p.get("model", ""), "firmware": p.get("firmware", ""), "tokenHash": token_hash,
+        "createdAt": now, "lastSeenAt": None, "settings": {},
+    }
+    # Claim atomically so two people typing the same code can't both get it.
+    res = await db.pairings.update_one(
+        {"_id": p["_id"], "deviceId": {"$exists": False}},
+        {"$set": {"deviceId": device["_id"], "deviceToken": token}},
+    )
+    if res.modified_count != 1:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Ese código ya se usó.")
+    await db.devices.insert_one(device)
+    return public(device)
+
+
+class Screen(BaseModel):
+    type: str = Field(max_length=40)
+    title: str | None = Field(default=None, max_length=80)
+    body: str | None = Field(default=None, max_length=4000)
+
+    @field_validator("type")
+    @classmethod
+    def known(cls, v: str) -> str:
+        if v not in SCREEN_TYPES:
+            raise ValueError(f"unknown screen type {v}")
+        return v
+
+
+class DeviceSettings(BaseModel):
+    refreshMinutes: int | None = Field(default=None, ge=1, le=1440)
+    timezone: str | None = Field(default=None, max_length=60)
+    screens: list[Screen] | None = Field(default=None, max_length=20)
+
+
+class DevicePatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=60)
+    settings: DeviceSettings | None = None
+
+
+@router.patch("/{device_id}")
+async def update(device_id: str, body: DevicePatch, request: Request, principal: CurrentPrincipal) -> dict:
+    d = await owned(request, principal, device_id)
+    changes: dict = {}
+    if body.name is not None:
+        changes["name"] = body.name.strip()
+    if body.settings is not None:
+        merged = {**(d.get("settings") or {}), **body.settings.model_dump(exclude_none=True)}
+        changes["settings"] = merged
+    if changes:
+        await request.app.state.db.devices.update_one({"_id": device_id}, {"$set": changes})
+        d.update(changes)
+    return public(d)
+
+
+@router.delete("/{device_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def remove(device_id: str, request: Request, principal: CurrentPrincipal) -> None:
+    """Forgets the reader; its token stops working immediately."""
+    await owned(request, principal, device_id)
+    await request.app.state.db.devices.delete_one({"_id": device_id})
+
+
+@router.get("/{device_id}/feed")
+async def preview(device_id: str, request: Request, principal: CurrentPrincipal, settings: Annotated[Settings, Depends(get_settings)]) -> dict:
+    """Exactly what the reader would get now (doesn't touch lastSeenAt)."""
+    return build_feed(await owned(request, principal, device_id), settings, datetime.now(UTC))

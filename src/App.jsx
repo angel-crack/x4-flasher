@@ -1,9 +1,11 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Accordion, AccordionHeader, AccordionItem, AccordionPanel, Badge, Button, Link, MessageBar, MessageBarBody,
-  Text, makeStyles, tokens,
+  Menu, MenuItem, MenuList, MenuPopover, MenuTrigger, Tab, TabList, Text, makeStyles, tokens,
 } from '@fluentui/react-components';
-import { Copy20Regular, PhoneTablet24Filled } from '@fluentui/react-icons';
+import { Copy20Regular, PhoneTablet24Filled, Person20Regular, SignOut20Regular } from '@fluentui/react-icons';
+import { useAuth } from './auth.jsx';
+import DevicesPage from './components/DevicesPage.jsx';
 import { useFlasher, serialSupported } from './useFlasher.js';
 import { useDialog } from './components/useDialog.jsx';
 import ConnectCard from './components/ConnectCard.jsx';
@@ -20,7 +22,8 @@ const useStyles = makeStyles({
     borderBottom: `1px solid ${tokens.colorNeutralStroke2}`,
   },
   headerInner: { maxWidth: '920px', margin: '0 auto', padding: '12px 20px', display: 'flex', alignItems: 'center', gap: '12px' },
-  brand: { display: 'flex', flexDirection: 'column', flex: 1, lineHeight: 1.2 },
+  brand: { display: 'flex', flexDirection: 'column', lineHeight: 1.2 },
+  nav: { flex: 1, display: 'flex', justifyContent: 'center' },
   logo: { color: tokens.colorBrandForeground1 },
   main: { maxWidth: '920px', margin: '0 auto', padding: '24px 20px', display: 'flex', flexDirection: 'column', gap: '16px' },
   muted: { color: tokens.colorNeutralForeground3 },
@@ -36,6 +39,8 @@ export default function App() {
   const s = useStyles();
   const f = useFlasher();
   const { ask, element: dialog } = useDialog();
+  const [page, setPage] = useState(() => (window.location.hash === '#/devices' ? 'devices' : 'flasher'));
+  const go = (p) => { setPage(p); window.history.replaceState({}, '', p === 'devices' ? '#/devices' : '#/'); };
 
   return (
     <div className={s.page}>
@@ -43,12 +48,19 @@ export default function App() {
         <div className={s.headerInner}>
           <PhoneTablet24Filled className={s.logo} />
           <div className={s.brand}>
-            <Text weight="semibold" size={400}>X4 Flasher</Text>
-            <Text size={200} className={s.muted}>Firmware para Xteink X4 Pro, desde el navegador</Text>
+            <Text weight="semibold" size={400}>eink</Text>
+            <Text size={200} className={s.muted}>Tu Xteink X4 Pro · negentropix.app</Text>
+          </div>
+          <div className={s.nav}>
+            <TabList selectedValue={page} onTabSelect={(_, d) => go(d.value)}>
+              <Tab value="flasher">Flasher</Tab>
+              <Tab value="devices">Lectores</Tab>
+            </TabList>
           </div>
           <Badge appearance={f.connected ? 'filled' : 'outline'} color={f.connected ? 'success' : 'informative'}>
-            {f.connected ? `Conectado · ${f.device.info.chip}` : f.monitorOpen ? 'Monitor abierto' : 'Sin conectar'}
+            {f.connected ? `USB · ${f.device.info.chip}` : f.monitorOpen ? 'Monitor abierto' : 'USB sin conectar'}
           </Badge>
+          <UserMenu />
         </div>
       </header>
 
@@ -58,11 +70,15 @@ export default function App() {
             Este navegador no puede hablar con el lector por USB. Abre esta página en <strong>Chrome</strong> o <strong>Edge</strong> en un ordenador.
           </MessageBarBody></MessageBar>
         )}
-        <ConnectCard f={f} />
-        {f.device && <DeviceCard f={f} />}
-        <InstallCard f={f} ask={ask} />
-        <ToolsCard f={f} ask={ask} />
-        <MonitorCard f={f} />
+        {page === 'devices' ? <DevicesPage /> : (
+          <>
+            <ConnectCard f={f} />
+            {f.device && <DeviceCard f={f} />}
+            <InstallCard f={f} ask={ask} />
+            <ToolsCard f={f} ask={ask} />
+            <MonitorCard f={f} />
+          </>
+        )}
         <Accordion collapsible>
           <AccordionItem value="log">
             <AccordionHeader>Registro técnico</AccordionHeader>
@@ -98,4 +114,22 @@ function ErrorDialog({ f }) {
     ask({ title: 'Algo salió mal', body: <><p>{error}</p><p>Revisa el registro técnico al final de la página para más detalles.</p></> });
   }, [error, clearError, ask]);
   return element;
+}
+
+function UserMenu() {
+  const auth = useAuth();
+  if (!auth.available || auth.loading) return null;
+  if (!auth.signedIn) return <Button appearance="subtle" icon={<Person20Regular />} onClick={auth.login}>Entrar</Button>;
+  return (
+    <Menu>
+      <MenuTrigger disableButtonEnhancement>
+        <Button appearance="subtle" icon={<Person20Regular />}>{auth.user?.name}{auth.dev ? ' (dev)' : ''}</Button>
+      </MenuTrigger>
+      <MenuPopover>
+        <MenuList>
+          <MenuItem icon={<SignOut20Regular />} onClick={auth.logout}>Cerrar sesión</MenuItem>
+        </MenuList>
+      </MenuPopover>
+    </Menu>
+  );
 }

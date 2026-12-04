@@ -1,11 +1,14 @@
-# Publishes the flasher on GitHub Pages.
-# If the repository variable FIRMWARE_REPO is set (e.g. "your-user/crossink"),
-# it also compiles that firmware for the X4 Pro and lists it under "Mis builds".
+# Tests, builds the eink image (web + API, ARM64) and deploys it to the
+# Negentropix EC2 server, like MyLife. See docs/deploy.md.
+#
+# Optional: the repository variable FIRMWARE_REPO (e.g. "angel-crack/crossink")
+# compiles that firmware for the X4 Pro and lists it under "Mis builds".
 name: Build & deploy
 
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
     inputs:
       firmware_ref:
@@ -14,14 +17,9 @@ on:
   repository_dispatch:
     types: [firmware-updated]
 
-permissions:
-  contents: read
-  pages: write
-  id-token: write
-
 concurrency:
-  group: pages
-  cancel-in-progress: true
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
 
 env:
   FIRMWARE_REPO: ${{ vars.FIRMWARE_REPO }}
@@ -30,13 +28,38 @@ env:
   FIRMWARE_REF: ${{ github.event.inputs.firmware_ref || github.event.client_payload.ref || '' }}
 
 jobs:
-  build:
+  test:
     runs-on: ubuntu-latest
+    services:
+      mongo:
+        image: mongo:8.0.38
+        ports: ["27017:27017"]
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+      - name: API tests
+        working-directory: backend
+        run: |
+          pip install -r requirements-dev.txt
+          python -m pytest -q
+        env:
+          TEST_MONGO_URI: mongodb://localhost:27017/?directConnection=true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Web build
+        run: npm ci && npm run build
 
+  firmware:
+    if: vars.FIRMWARE_REPO != '' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
       - name: Check out firmware
-        if: env.FIRMWARE_REPO != ''
         uses: actions/checkout@v4
         with:
           repository: ${{ env.FIRMWARE_REPO }}
@@ -45,66 +68,100 @@ jobs:
           submodules: recursive
           # For a private firmware repo, add a FIRMWARE_TOKEN secret (fine-grained PAT, read-only contents).
           token: ${{ secrets.FIRMWARE_TOKEN || github.token }}
-
       - uses: actions/setup-python@v5
-        if: env.FIRMWARE_REPO != ''
         with:
           python-version: "3.13"
-
       - uses: astral-sh/setup-uv@v6
-        if: env.FIRMWARE_REPO != ''
-
-      - name: Cache PlatformIO
-        if: env.FIRMWARE_REPO != ''
-        uses: actions/cache@v4
+      - uses: actions/cache@v4
         with:
           path: |
             ~/.platformio/packages
             ~/.platformio/platforms
           key: pio-${{ env.FIRMWARE_ENV }}-${{ hashFiles('fw/platformio.ini') }}
-
       - name: Install PlatformIO (pioarduino, same pin as CrossInk)
-        if: env.FIRMWARE_REPO != ''
         run: |
           uv venv --python "$pythonLocation/bin/python" "$HOME/.platformio/penv"
           uv pip install --python "$HOME/.platformio/penv/bin/python" "pioarduino==${{ vars.PIOARDUINO_VERSION || '6.1.19' }}"
           echo "$HOME/.platformio/penv/bin" >> "$GITHUB_PATH"
-
       - name: Build firmware
-        if: env.FIRMWARE_REPO != ''
         working-directory: fw
         run: |
           pio run -e "$FIRMWARE_ENV"
+          mkdir -p ../out
           sha=$(git rev-parse --short HEAD)
-          cp ".pio/build/$FIRMWARE_ENV/firmware.bin" "../public/firmware/build-$FIRMWARE_ENV-$sha.bin"
+          cp ".pio/build/$FIRMWARE_ENV/firmware.bin" "../out/build-$FIRMWARE_ENV-$sha.bin"
           python3 -c 'import json,sys; print(json.dumps({"name": sys.argv[1], "version": sys.argv[2], "notes": sys.argv[3], "committed": sys.argv[4]}))' \
             "$FIRMWARE_NAME" "$sha" "$(git log -1 --format=%s | cut -c1-120)" "$(git log -1 --format=%cI)" \
-            > "../public/firmware/build-$FIRMWARE_ENV-$sha.json"
+            > "../out/build-$FIRMWARE_ENV-$sha.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware
+          path: out/
 
-      - name: Generate firmware catalog
+  image:
+    needs: [test, firmware]
+    if: always() && needs.test.result == 'success' && needs.firmware.result != 'failure' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        if: needs.firmware.result == 'success'
+        with:
+          name: firmware
+          path: public/firmware
+      - name: Firmware catalog
         run: python3 scripts/make_manifest.py public/firmware
-
-      - uses: actions/setup-node@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
         with:
-          node-version: 22
-          cache: npm
-
-      - name: Build web app
-        run: |
-          npm ci
-          npm run build
-          touch dist/.nojekyll
-
-      - uses: actions/upload-pages-artifact@v3
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
         with:
-          path: dist
+          context: .
+          target: prod
+          platforms: linux/arm64
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/eink:${{ github.sha }}
+            ghcr.io/${{ github.repository_owner }}/eink:latest
+          cache-from: type=gha,scope=eink
+          cache-to: type=gha,scope=eink,mode=max
 
   deploy:
-    needs: build
+    needs: image
+    if: always() && needs.image.result == 'success' && vars.DEPLOY_ENABLED == 'true'
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+    environment: production
+    permissions:
+      contents: read
+      packages: read
     steps:
-      - id: deployment
-        uses: actions/deploy-pages@v4
+      - uses: actions/checkout@v4
+      - name: SSH setup (pinned host key)
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+      - name: Copy stack files
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+        run: |
+          scp -i ~/.ssh/deploy_key infra/prod/docker-compose.yml infra/prod/deploy.sh infra/prod/backup.sh infra/prod/create-db-user.sh \
+            "deploy@$HOST:/home/deploy/eink/"
+      - name: Pull image and restart
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | ssh -i ~/.ssh/deploy_key "deploy@$HOST" \
+            "cd /home/deploy/eink && chmod +x *.sh && GHCR_TOKEN=\$(cat) GHCR_USER=${{ github.actor }} IMAGE_TAG=${{ github.sha }} ./deploy.sh"

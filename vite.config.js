@@ -1,9 +1,11 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
-// base './' so the build works under https://<user>.github.io/x4-flasher/
+// base './' keeps the build working under any path.
+// In development, /api goes to the local FastAPI (uvicorn on :8000).
 export default defineConfig({
   base: './',
   plugins: [react()],
-  build: { chunkSizeWarningLimit: 1200 },
+  build: { chunkSizeWarningLimit: 1500 },
+  server: { proxy: { '/api': 'http://localhost:8000' } },
 });

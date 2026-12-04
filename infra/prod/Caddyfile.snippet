@@ -1,0 +1,10 @@
+# Add to the Negentropix repo: infra/prod/Caddyfile (its CI copies that file to the server).
+eink.negentropix.app {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		-Server
+	}
+	reverse_proxy eink-app:8000
+}
