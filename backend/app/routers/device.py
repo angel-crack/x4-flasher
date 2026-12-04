@@ -81,7 +81,7 @@ async def feed(
     if x_battery is not None and 0 <= x_battery <= 100:
         seen["battery"] = x_battery
     await request.app.state.db.devices.update_one({"_id": device["_id"]}, {"$set": seen})
-    return build_feed(device, settings, now)
+    return await build_feed(request, device, settings, now)
 
 
 def issue_device_token() -> tuple[str, str]:

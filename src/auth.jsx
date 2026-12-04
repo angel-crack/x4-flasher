@@ -17,7 +17,7 @@ export function AuthProvider({ children }) {
 
   if (config === undefined) return <AuthContext.Provider value={{ available: false, loading: true }}>{children}</AuthContext.Provider>;
   if (!config) return <AuthContext.Provider value={{ available: false }}>{children}</AuthContext.Provider>;
-  if (config.authMode === 'dev') return <DevAuth devEmail={config.devUserEmail}>{children}</DevAuth>;
+  if (config.authMode === 'dev') return <DevAuth devEmail={config.devUserEmail} config={config}>{children}</DevAuth>;
   return (
     <Auth0Provider
       domain={config.auth0Domain}
@@ -25,28 +25,29 @@ export function AuthProvider({ children }) {
       authorizationParams={{ redirect_uri: window.location.origin + window.location.pathname, audience: config.audience }}
       cacheLocation="memory"
       useRefreshTokens
-      onRedirectCallback={() => window.history.replaceState({}, '', window.location.pathname + '#/devices')}
+      onRedirectCallback={() => window.history.replaceState({}, '', `${window.location.pathname}#/devices`)}
     >
-      <Auth0Bridge>{children}</Auth0Bridge>
+      <Auth0Bridge config={config}>{children}</Auth0Bridge>
     </Auth0Provider>
   );
 }
 
-function Auth0Bridge({ children }) {
+function Auth0Bridge({ config, children }) {
   const { isAuthenticated, isLoading, user, loginWithRedirect, logout, getAccessTokenSilently } = useAuth0();
   const value = useMemo(() => ({
     available: true,
+    config,
     loading: isLoading,
     signedIn: isAuthenticated,
     user: user ? { name: user.name || user.email, email: user.email } : null,
     login: () => loginWithRedirect(),
     logout: () => logout({ logoutParams: { returnTo: window.location.origin + window.location.pathname } }),
     headers: async () => ({ Authorization: `Bearer ${await getAccessTokenSilently()}` }),
-  }), [isAuthenticated, isLoading, user, loginWithRedirect, logout, getAccessTokenSilently]);
+  }), [config, isAuthenticated, isLoading, user, loginWithRedirect, logout, getAccessTokenSilently]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
-function DevAuth({ devEmail, children }) {
+function DevAuth({ devEmail, config, children }) {
   const [email, setEmail] = useState(() => localStorage.getItem('eink.devUser') || '');
   // Dev mode: the backend trusts X-Dev-User, so "signing in" just picks an email.
   const login = useCallback(() => {
@@ -55,12 +56,12 @@ function DevAuth({ devEmail, children }) {
     setEmail(e);
   }, [devEmail]);
   const value = useMemo(() => ({
-    available: true, loading: false, dev: true, signedIn: !!email,
+    available: true, config, loading: false, dev: true, signedIn: !!email,
     user: email ? { name: email, email } : null,
     login,
     logout: () => { localStorage.removeItem('eink.devUser'); setEmail(''); },
     headers: async () => ({ 'X-Dev-User': email }),
-  }), [email, login]);
+  }), [config, email, login]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 

@@ -39,7 +39,7 @@ export default function App() {
   const s = useStyles();
   const f = useFlasher();
   const { ask, element: dialog } = useDialog();
-  const [page, setPage] = useState(() => (window.location.hash === '#/devices' ? 'devices' : 'flasher'));
+  const [page, setPage] = useState(() => (window.location.hash.startsWith('#/devices') ? 'devices' : 'flasher'));
   const go = (p) => { setPage(p); window.history.replaceState({}, '', p === 'devices' ? '#/devices' : '#/'); };
 
   return (

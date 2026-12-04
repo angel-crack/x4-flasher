@@ -76,6 +76,8 @@ class Screen(BaseModel):
     type: str = Field(max_length=40)
     title: str | None = Field(default=None, max_length=80)
     body: str | None = Field(default=None, max_length=4000)
+    # type "data": which data item it shows.
+    sourceId: str | None = Field(default=None, max_length=40)
 
     @field_validator("type")
     @classmethod
@@ -96,9 +98,20 @@ class DevicePatch(BaseModel):
     settings: DeviceSettings | None = None
 
 
+async def _check_data_screens(request: Request, principal, screens: list[Screen]) -> None:
+    ids = {sc.sourceId for sc in screens if sc.type == "data"}
+    if None in ids:
+        raise HTTPException(422, "Elige qué dato muestra cada pantalla de tipo dato.")
+    found = {d["_id"] for d in await request.app.state.db.sources.find({"_id": {"$in": list(ids)}, "ownerSub": principal.sub}, {"_id": 1}).to_list(50)}
+    if ids - found:
+        raise HTTPException(422, "Una pantalla usa un dato que no existe.")
+
+
 @router.patch("/{device_id}")
 async def update(device_id: str, body: DevicePatch, request: Request, principal: CurrentPrincipal) -> dict:
     d = await owned(request, principal, device_id)
+    if body.settings is not None and body.settings.screens is not None:
+        await _check_data_screens(request, principal, body.settings.screens)
     changes: dict = {}
     if body.name is not None:
         changes["name"] = body.name.strip()
@@ -121,4 +134,4 @@ async def remove(device_id: str, request: Request, principal: CurrentPrincipal) 
 @router.get("/{device_id}/feed")
 async def preview(device_id: str, request: Request, principal: CurrentPrincipal, settings: Annotated[Settings, Depends(get_settings)]) -> dict:
     """Exactly what the reader would get now (doesn't touch lastSeenAt)."""
-    return build_feed(await owned(request, principal, device_id), settings, datetime.now(UTC))
+    return await build_feed(request, await owned(request, principal, device_id), settings, datetime.now(UTC))

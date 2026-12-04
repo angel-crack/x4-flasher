@@ -16,6 +16,7 @@ services:
       ENVIRONMENT: production
       AUTH_MODE: auth0
       MONGO_DB: eink
+      PUBLIC_URL: https://eink.negentropix.app
     networks:
       - negentropix
 

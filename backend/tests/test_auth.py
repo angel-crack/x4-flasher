@@ -66,9 +66,9 @@ def test_production_requires_auth0_and_allowlist():
         Settings(environment="production", auth_mode="dev", allowed_emails="me@example.com")
     with pytest.raises(ValidationError):
         Settings(environment="production", auth_mode="auth0", auth0_domain=DOMAIN, allowed_emails="")
-    s = Settings(environment="production", auth_mode="auth0", auth0_domain=DOMAIN, allowed_emails=" Me@Example.com , ")
+    s = Settings(environment="production", auth_mode="auth0", auth0_domain=DOMAIN, allowed_emails=" Me@Example.com , ", token_key="k")
     assert s.allowed_email_set == {"me@example.com"}
-    s = Settings(environment="production", auth_mode="auth0", auth0_domain=DOMAIN, allowed_subs="auth0|abc, ")
+    s = Settings(environment="production", auth_mode="auth0", auth0_domain=DOMAIN, allowed_subs="auth0|abc, ", token_key="k")
     assert s.allowed_sub_set == {"auth0|abc"}
 
 

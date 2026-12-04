@@ -32,3 +32,7 @@ async def ensure_indexes(db: AsyncDatabase) -> None:
     # Pairing codes are short-lived: Mongo deletes them once expiresAt passes.
     await db.pairings.create_index([("expiresAt", ASCENDING)], expireAfterSeconds=0, name="ttl")
     await db.pairings.create_index([("code", ASCENDING)], unique=True, name="code_unique")
+    # Connections and data items (the person's other apps).
+    await db.oauthStates.create_index([("expiresAt", ASCENDING)], expireAfterSeconds=0, name="ttl")
+    await db.connections.create_index([("ownerSub", ASCENDING), ("name", ASCENDING)], name="owner_name")
+    await db.sources.create_index([("ownerSub", ASCENDING), ("name", ASCENDING)], name="owner_name")

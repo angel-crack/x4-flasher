@@ -26,3 +26,9 @@ grep -v '^MONGO_URI=' .env > .env.tmp || true
 echo "MONGO_URI=mongodb://eink:$PASS@mongo:27017/?authSource=eink" >> .env.tmp
 chmod --reference=.env .env.tmp && mv .env.tmp .env
 echo "MONGO_URI written to /home/deploy/eink/.env (length ${#PASS} password)"
+
+# The key that encrypts saved authorizations of connections: created once, never replaced.
+if ! grep -q '^TOKEN_KEY=' .env; then
+  echo "TOKEN_KEY=$(openssl rand -base64 32 | tr '+/' '-_')" >> .env  # a Fernet key
+  echo "TOKEN_KEY written to /home/deploy/eink/.env"
+fi

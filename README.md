@@ -1,6 +1,6 @@
 # eink · X4 Flasher
 
-Web y API de **eink.negentropix.app**: flashea tu Xteink X4 Pro desde el navegador y gestiona los lectores que consultan datos de Negentropix y MyLife. Despliegue y API del lector: [docs/deploy.md](docs/deploy.md).
+Web y API de **eink.negentropix.app**: flashea tu Xteink X4 Pro desde el navegador y gestiona los lectores y lo que muestran: conecta Negentropix, MyLife u otras APIs, elige datos y ponlos en pantallas. Despliegue y API del lector: [docs/deploy.md](docs/deploy.md).
 
 Web app para instalar y gestionar el firmware de un **Xteink X4 Pro** (ESP32-S3) desde el navegador, por USB, sin instalar nada. Funciona en **Chrome o Edge** de escritorio (Web Serial).
 

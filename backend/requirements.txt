@@ -4,3 +4,5 @@ pymongo>=4.13,<5
 pydantic-settings>=2.6,<3
 pyjwt[crypto]>=2.10,<3
 tzdata>=2025.2
+httpx>=0.27,<1
+cryptography>=44

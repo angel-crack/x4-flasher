@@ -11,6 +11,15 @@ import {
 import Section from './Section.jsx';
 import { useApi, useAuth } from '../auth.jsx';
 import { useDialog } from './useDialog.jsx';
+import { Connections, Sources } from './ConnectionsSections.jsx';
+
+// ?connected=… / ?connectError=… after Auth0 sends the browser back from Connect.
+function readNotice() {
+  const q = new URLSearchParams(window.location.hash.split('?')[1] || '');
+  if (q.get('connectError')) return { intent: 'error', text: q.get('connectError') };
+  if (q.get('connected')) return { intent: 'success', text: 'Conexión autorizada. Ya puedes usar sus datos en las pantallas.' };
+  return null;
+}
 
 const useStyles = makeStyles({
   list: { display: 'flex', flexDirection: 'column', gap: '12px' },
@@ -46,6 +55,9 @@ export default function DevicesPage() {
   const api = useApi();
   const [devices, setDevices] = useState(null);
   const [types, setTypes] = useState([]);
+  const [connections, setConnections] = useState([]);
+  const [sources, setSources] = useState([]);
+  const [notice, setNotice] = useState(readNotice);
   const [error, setError] = useState(null);
   const [pairOpen, setPairOpen] = useState(false);
   const [editing, setEditing] = useState(null);
@@ -54,9 +66,11 @@ export default function DevicesPage() {
 
   const load = useCallback(async () => {
     try {
-      const [d, t] = await Promise.all([api('devices'), api('devices/screen-types')]);
+      const [d, t, c, src] = await Promise.all([api('devices'), api('devices/screen-types'), api('connections'), api('sources')]);
       setDevices(d);
       setTypes(t);
+      setConnections(c);
+      setSources(src);
       setError(null);
     } catch (e) {
       setError(e.message);
@@ -65,6 +79,9 @@ export default function DevicesPage() {
   }, [api]);
 
   useEffect(() => { if (auth.signedIn) load(); }, [auth.signedIn, load]);
+  useEffect(() => {
+    if (window.location.hash.includes('?')) window.history.replaceState({}, '', `${window.location.pathname}#/devices`);
+  }, []);
 
   if (!auth.available) {
     return (
@@ -101,6 +118,7 @@ export default function DevicesPage() {
         description="Cada lector emparejado pide sus pantallas a este servidor cada pocos minutos."
         action={<Button appearance="primary" style={{ whiteSpace: 'nowrap' }} icon={<Add20Regular />} onClick={() => setPairOpen(true)}>Emparejar lector</Button>}
       >
+        {notice && <MessageBar intent={notice.intent}><MessageBarBody>{notice.text}</MessageBarBody></MessageBar>}
         {error && <MessageBar intent="error"><MessageBarBody>{error}</MessageBarBody></MessageBar>}
         {devices === null ? <Spinner size="tiny" label="Cargando lectores…" />
           : devices.length === 0 ? (
@@ -128,8 +146,12 @@ export default function DevicesPage() {
           ))}
       </Section>
 
+      <Connections api={api} connections={connections} sources={sources} reload={load} ask={ask} setNotice={setNotice}
+        connectEnabled={!!auth.config?.connectEnabled} />
+      <Sources api={api} connections={connections} sources={sources} devices={devices || []} reload={load} ask={ask} setNotice={setNotice} />
+
       {pairOpen && <PairDialog onClose={(changed) => { setPairOpen(false); if (changed) load(); }} />}
-      {editing && <ScreensDialog device={editing} types={types} onClose={(changed) => { setEditing(null); if (changed) load(); }} />}
+      {editing && <ScreensDialog device={editing} types={types} sources={sources} onClose={(changed) => { setEditing(null); if (changed) load(); }} />}
       {preview && <PreviewDialog preview={preview} setPreview={setPreview} />}
       {dialog}
     </div>
@@ -188,7 +210,7 @@ function PairDialog({ onClose }) {
   );
 }
 
-function ScreensDialog({ device, types, onClose }) {
+function ScreensDialog({ device, types, sources, onClose }) {
   const s = useStyles();
   const api = useApi();
   const [name, setName] = useState(device.name);
@@ -231,6 +253,16 @@ function ScreensDialog({ device, types, onClose }) {
                   <Dropdown value={label(sc.type)} selectedOptions={[sc.type]} onOptionSelect={(_, d) => update(i, { type: d.optionValue })}>
                     {types.map((t) => <Option key={t.type} value={t.type}>{t.label}</Option>)}
                   </Dropdown>
+                  {sc.type === 'data' && (
+                    <>
+                      <Dropdown placeholder={sources.length ? 'Elige un dato' : 'Primero añade datos (abajo, en Datos)'}
+                        value={sources.find((x) => x.id === sc.sourceId)?.name || ''} selectedOptions={sc.sourceId ? [sc.sourceId] : []}
+                        onOptionSelect={(_, d) => update(i, { sourceId: d.optionValue })}>
+                        {sources.map((x) => <Option key={x.id} value={x.id}>{x.name}</Option>)}
+                      </Dropdown>
+                      <Input placeholder="Título (opcional; por defecto, el nombre del dato)" value={sc.title || ''} onChange={(_, d) => update(i, { title: d.value })} />
+                    </>
+                  )}
                   {sc.type === 'text' && (
                     <>
                       <Input placeholder="Título" value={sc.title || ''} onChange={(_, d) => update(i, { title: d.value })} />

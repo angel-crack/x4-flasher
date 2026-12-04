@@ -16,6 +16,8 @@ async def public_config(settings: Annotated[Settings, Depends(get_settings)]) ->
         "auth0Domain": settings.auth0_domain,
         "auth0ClientId": settings.auth0_client_id,
         "audience": settings.auth0_audience,
+        # Whether Negentropix/MyLife can be connected (the "eink Connections" app is configured).
+        "connectEnabled": settings.connect_enabled,
         **({"devUserEmail": settings.dev_user_email} if settings.auth_mode == "dev" else {}),
     }
 

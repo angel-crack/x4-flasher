@@ -33,6 +33,20 @@ class Settings(BaseSettings):
     allowed_emails: str = ""
     allowed_subs: str = ""
 
+    # --- Connections to the person's other apps (Negentropix, MyLife, any HTTPS API) ---
+    # Public origin of this site: the OAuth callback is <public_url>/api/connections/callback.
+    public_url: str = "http://localhost:5173"
+    # "eink Connections" Regular Web Application in the same Auth0 tenant. It only
+    # gets tokens for the other apps' APIs (with offline_access); sign-in stays the SPA.
+    auth0_connect_client_id: str = ""
+    auth0_connect_client_secret: str = ""
+    # Fernet key that encrypts saved refresh tokens and API keys. Never change it
+    # once connections exist (they would have to be connected again).
+    token_key: str = ""
+    fetch_timeout_seconds: float = 10.0
+    # Production only calls public https hosts (the server shares a network with MongoDB).
+    allow_private_targets: bool = False
+
     # --- Devices ---
     pairing_ttl_seconds: int = 600
     # How often a reader should come back for a new feed (it may sleep longer).
@@ -55,12 +69,22 @@ class Settings(BaseSettings):
     def allowlist_enabled(self) -> bool:
         return bool(self.allowed_email_set or self.allowed_sub_set)
 
+    @property
+    def connect_enabled(self) -> bool:
+        return bool(self.auth0_domain and self.auth0_connect_client_id and self.auth0_connect_client_secret)
+
+    @property
+    def connect_callback_url(self) -> str:
+        return self.public_url.rstrip("/") + "/api/connections/callback"
+
     @model_validator(mode="after")
     def _check(self) -> "Settings":
         if self.environment == "production" and self.auth_mode != "auth0":
             raise ValueError("AUTH_MODE must be 'auth0' in production")
         if self.environment == "production" and not self.allowlist_enabled:
             raise ValueError("ALLOWED_EMAILS or ALLOWED_SUBS is required in production")
+        if self.environment == "production" and not self.token_key:
+            raise ValueError("TOKEN_KEY is required in production")
         if self.auth_mode == "auth0" and not self.auth0_domain:
             raise ValueError("AUTH0_DOMAIN is required when AUTH_MODE=auth0")
         if self.auth_mode == "auth0" and not self.auth0_issuer:

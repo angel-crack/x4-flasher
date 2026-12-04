@@ -19,6 +19,12 @@ negentropix-web-1 (Caddy) ── eink.negentropix.app ──► eink-app:8000  (
      - Allowed Callback URLs, Allowed Logout URLs y Allowed Web Origins: `https://eink.negentropix.app/` (y `http://localhost:5173/` para desarrollo).
      - *Refresh Token Rotation*: activado.
    - Copia su **Client ID** (no es secreto).
+   - *Applications → Create Application*: `eink Connections`, tipo **Regular Web Application** (sirve solo para conectar Negentropix y MyLife; el inicio de sesión sigue siendo `eink Web`). En *Settings*:
+     - Allowed Callback URLs: `https://eink.negentropix.app/api/connections/callback` (y `http://localhost:5173/api/connections/callback`).
+     - *Advanced → Grant Types*: Authorization Code y Refresh Token. *Refresh Token Rotation*: activado.
+     - *Connections*: las mismas que Negentropix (passkeys / passwordless).
+   - En *Negentropix API* (`https://api.negentropix.app`) y *MyLife API* (`https://life.negentropix.app`): *Allow Offline Access* activado, y autoriza `eink Connections` para acceso de usuario (*Application Access → User Access: Authorized*).
+   - Copia el **Client ID** y el **Client Secret** de `eink Connections` (el secret, desde el portapapeles; nunca en el chat).
 3. **GitHub** (`angel-crack/x4-flasher`):
    - *Settings → Environments → New environment* `production`, con los secrets `DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS` y `DEPLOY_HOST` (los mismos que en Negentropix y MyLife).
    - *Settings → Secrets and variables → Actions → Variables*: `DEPLOY_ENABLED` = `true`.
@@ -28,7 +34,7 @@ negentropix-web-1 (Caddy) ── eink.negentropix.app ──► eink-app:8000  (
    scp -i ~/.ssh/negentropix_deploy infra/prod/{docker-compose.yml,deploy.sh,backup.sh,create-db-user.sh} deploy@77.112.136.174:/home/deploy/eink/
    ssh -i ~/.ssh/negentropix_deploy deploy@77.112.136.174 'cd ~/eink && chmod +x *.sh && ./create-db-user.sh'
    ```
-5. **Resto del `.env`** en `/home/deploy/eink/.env` (ver `infra/prod/.env.example`): `AUTH0_DOMAIN`, `AUTH0_AUDIENCE`, `AUTH0_CLIENT_ID`, `ALLOWED_EMAILS`.
+5. **Resto del `.env`** en `/home/deploy/eink/.env` (ver `infra/prod/.env.example`): `AUTH0_DOMAIN`, `AUTH0_AUDIENCE`, `AUTH0_CLIENT_ID`, `AUTH0_CONNECT_CLIENT_ID`, `AUTH0_CONNECT_CLIENT_SECRET`, `ALLOWED_EMAILS`. `create-db-user.sh` ya escribe `MONGO_URI` y `TOKEN_KEY`.
 6. **Caddy:** añade `infra/prod/Caddyfile.snippet` al `infra/prod/Caddyfile` **del repo de Negentropix** y haz push (su CI copia el Caddyfile). Luego:
    `docker exec negentropix-web-1 caddy reload --config /etc/caddy/Caddyfile`
 7. **Primer deploy:** *Actions → Build & deploy → Run workflow* (o cualquier push a `main`).
@@ -49,8 +55,9 @@ ssh -i ~/.ssh/negentropix_deploy deploy@77.112.136.174 'cd ~/eink && cat .deploy
 ```bash
 # API (necesita MongoDB, por ejemplo en el puerto 27018)
 cd backend && python3.13 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
-AUTH_MODE=dev ALLOWED_EMAILS=tu@email DEV_USER_EMAIL=tu@email \
+AUTH_MODE=dev ALLOWED_EMAILS=tu@email DEV_USER_EMAIL=tu@email ALLOW_PRIVATE_TARGETS=true \
   MONGO_URI="mongodb://localhost:27018/?directConnection=true" .venv/bin/uvicorn app.main:app --reload --port 8000
+# (ALLOW_PRIVATE_TARGETS deja probar conexiones a http://localhost; en producción solo https públicos)
 # Tests
 TEST_MONGO_URI="mongodb://localhost:27018/?directConnection=true" .venv/bin/python -m pytest -q
 # Web (en otra terminal, en la raíz): /api va al puerto 8000
@@ -65,3 +72,12 @@ npm run dev
 | `GET /api/device/pair/{pairingId}` + `X-Pair-Secret` | lector | `{status:"pending"}` hasta que alguien escribe el código en la web; luego, **una sola vez**, `{status:"paired", deviceId, token}`. |
 | `GET /api/device/feed` + `Authorization: Bearer <token>` (opcional `X-Firmware`, `X-Battery`) | lector | Feed v1: `{v, serverTime, refreshMinutes, device, screens:[{type, title, lines[]}]}` |
 | `GET/PATCH/DELETE /api/devices…`, `POST /api/devices/claim` | web (Auth0) | Gestionar lectores y sus pantallas. |
+| `/api/connections…`, `/api/sources…` | web (Auth0) | Conexiones (Negentropix, MyLife, APIs con clave) y datos (ruta + selección JSON, caché, tamaño máximo). |
+
+Una pantalla `{"type": "data", "sourceId": "src_…", "title"?}` muestra un dato: en el feed llega con `lines` (texto listo para dibujar) y además `data` (el JSON) o `error`. Cada dato se guarda en caché según su *Refrescar cada*, así el lector puede preguntar seguido sin cargar tus apps.
+
+## Conexiones
+
+- **Negentropix / MyLife:** *Lectores → Conexiones → Añadir → Negentropix* y luego **Conectar**. Auth0 te pide entrar; el servidor guarda el refresh token cifrado (`TOKEN_KEY`) y lo renueva solo (con rotación), así las llamadas van con tu usuario aunque no tengas la web abierta. La vuelta de Auth0 solo se acepta en el mismo navegador que pulsó Conectar.
+- **Otra API:** URL base `https://…` y, si hace falta, una cabecera con clave (se guarda cifrada y no se vuelve a mostrar).
+- En producción solo se llama a hosts `https` públicos (nunca a la red interna del servidor).
