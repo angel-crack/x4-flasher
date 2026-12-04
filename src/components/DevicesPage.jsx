@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  Badge, Button, Card, CardHeader, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle,
-  Dropdown, Field, Input, MessageBar, MessageBarBody, Option, Spinner, SpinButton, Text, Textarea, Tooltip,
+  Badge, Button, Card, CardHeader, Checkbox, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle,
+  Dropdown, Field, Input, MessageBar, MessageBarBody, Option, Spinner, SpinButton, Switch, Text, Textarea, Tooltip,
   makeStyles, tokens,
 } from '@fluentui/react-components';
 import {
@@ -317,12 +317,25 @@ function ScreensDialog({ device, types, sources, presets, onClose }) {
   const [picking, setPicking] = useState(!device.settings.screens?.length);
   const [shown, setShown] = useState({}); // index → screen preview (or 'loading')
   const [error, setError] = useState(null);
+  const [sleep, setSleep] = useState({ enabled: false, refreshMinutes: 5, ...device.settings.sleep });
+  const [sleepPic, setSleepPic] = useState(null); // data URL, 'loading', or { error }
+  const sleepCount = screens.filter((x) => x.sleep).length;
   const presetOf = (t) => presets.find((p) => p.type === t);
   const label = (t) => presetOf(t) ? `${presetOf(t).appName} · ${presetOf(t).label}` : BASIC.concat(ADVANCED).find((x) => x.type === t)?.label || types.find((x) => x.type === t)?.label || t;
 
   const update = (i, patch) => {
     setScreens((l) => l.map((x, j) => (j === i ? { ...x, ...patch } : x)));
     setShown((m) => ({ ...m, [i]: undefined }));
+    setSleepPic(null);
+  };
+  const lookSleep = async () => {
+    setSleepPic('loading');
+    try {
+      const r = await api(`devices/${device.id}/sleep-preview`, { method: 'POST', body: { screens } });
+      setSleepPic(r.png);
+    } catch (e) {
+      setSleepPic({ error: e.message });
+    }
   };
   const move = (i, dir) => {
     setScreens((l) => {
@@ -352,7 +365,7 @@ function ScreensDialog({ device, types, sources, presets, onClose }) {
 
   const save = async () => {
     try {
-      await api(`devices/${device.id}`, { method: 'PATCH', body: { name, settings: { refreshMinutes: refresh, screens } } });
+      await api(`devices/${device.id}`, { method: 'PATCH', body: { name, settings: { refreshMinutes: refresh, screens, sleep } } });
       onClose(true);
     } catch (e) {
       setError(e.message);
@@ -376,7 +389,11 @@ function ScreensDialog({ device, types, sources, presets, onClose }) {
               return (
                 <Card key={i} appearance="outline" className={s.screen}>
                   <div className={s.screenFields}>
-                    <Text weight="semibold">{i + 1}. {label(sc.type)}</Text>
+                    <div className={s.row} style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+                      <Text weight="semibold">{i + 1}. {label(sc.type)}</Text>
+                      <Checkbox label="En reposo" checked={!!sc.sleep} disabled={!sc.sleep && sleepCount >= 4}
+                        onChange={(_, d) => update(i, { sleep: d.checked || undefined })} />
+                    </div>
                     {p && <Text size={200} className={s.muted}>{p.description}</Text>}
                     {p && (
                       <div className={s.row} style={{ alignItems: 'flex-end' }}>
@@ -422,6 +439,35 @@ function ScreensDialog({ device, types, sources, presets, onClose }) {
             {picking
               ? <ScreenPicker presets={presets} onPick={add} onCancel={() => setPicking(false)} />
               : <div><Button icon={<Add20Regular />} disabled={screens.length >= 20} onClick={() => setPicking(true)}>Añadir pantalla</Button></div>}
+            <Card appearance="filled-alternative" className={s.screen}>
+              <div className={s.screenFields}>
+                <div className={s.row} style={{ alignItems: 'center' }}>
+                  <Switch label={<Text weight="semibold">Pantalla de reposo</Text>} checked={sleep.enabled}
+                    onChange={(_, d) => setSleep((x) => ({ ...x, enabled: d.checked }))} />
+                  <Field label="Despertar cada" orientation="horizontal" size="small">
+                    <Dropdown style={{ minWidth: 110 }} value={`${sleep.refreshMinutes} min`} selectedOptions={[String(sleep.refreshMinutes)]}
+                      onOptionSelect={(_, d) => setSleep((x) => ({ ...x, refreshMinutes: Number(d.optionValue) }))}>
+                      {[5, 15, 30, 60].map((m) => <Option key={m} value={String(m)}>{`${m} min`}</Option>)}
+                    </Dropdown>
+                  </Field>
+                  <Button icon={<Eye20Regular />} disabled={!sleepCount} onClick={() => (sleepPic ? setSleepPic(null) : lookSleep())}>
+                    {sleepPic ? 'Ocultar' : 'Ver imagen'}
+                  </Button>
+                </div>
+                <Text size={200} className={s.muted}>
+                  Al dormir, el lector muestra las pantallas marcadas «En reposo» ({sleepCount}/4) sin gastar batería en mostrarlas.
+                  Cada {sleep.refreshMinutes} min despierta unos segundos, pide los datos nuevos, redibuja si cambiaron y vuelve a dormir.
+                  {sleep.refreshMinutes === 5 && ' A 5 min la batería dura unas 2–3 semanas; a 15 min, unas 3 veces más.'}
+                </Text>
+                {sleep.enabled && !sleepCount && <Text size={200}>Marca «En reposo» en al menos una pantalla.</Text>}
+                {sleepPic === 'loading' && <Spinner size="tiny" label="Dibujando la imagen…" />}
+                {sleepPic?.error && <Text size={200}>No se pudo dibujar: {sleepPic.error}</Text>}
+                {typeof sleepPic === 'string' && sleepPic !== 'loading' && (
+                  <img src={sleepPic} alt="Pantalla de reposo" width={240} height={400}
+                    style={{ border: `1px solid ${tokens.colorNeutralStroke1}`, alignSelf: 'flex-start' }} />
+                )}
+              </div>
+            </Card>
             {error && <MessageBar intent="error"><MessageBarBody>{error}</MessageBarBody></MessageBar>}
           </DialogContent>
           <DialogActions>

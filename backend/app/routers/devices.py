@@ -11,6 +11,7 @@ from ..auth import CurrentPrincipal
 from ..config import Settings, get_settings
 from ..feed import SCREEN_TYPES, build_feed
 from ..presets import PRESETS, clean_options
+from ..sleep import DEFAULT_REFRESH_MINUTES, MAX_BLOCKS, REFRESH_CHOICES, sleep_picture
 from ..security import normalize_code
 from .device import issue_device_token
 
@@ -81,6 +82,8 @@ class Screen(BaseModel):
     sourceId: str | None = Field(default=None, max_length=40)
     # Ready-made screens: their settings (e.g. {"limit": 5}), see presets.py.
     options: dict[str, int] | None = None
+    # Also drawn on the sleep screen (at most 4, see sleep.py).
+    sleep: bool | None = None
 
     @field_validator("type")
     @classmethod
@@ -96,10 +99,29 @@ class Screen(BaseModel):
         return self
 
 
+class SleepSettings(BaseModel):
+    enabled: bool = False
+    refreshMinutes: int = DEFAULT_REFRESH_MINUTES
+
+    @field_validator("refreshMinutes")
+    @classmethod
+    def choice(cls, v: int) -> int:
+        if v not in REFRESH_CHOICES:
+            raise ValueError(f"refreshMinutes must be one of {REFRESH_CHOICES}")
+        return v
+
+
 class DeviceSettings(BaseModel):
     refreshMinutes: int | None = Field(default=None, ge=1, le=1440)
     timezone: str | None = Field(default=None, max_length=60)
     screens: list[Screen] | None = Field(default=None, max_length=20)
+    sleep: SleepSettings | None = None
+
+    @model_validator(mode="after")
+    def few_sleep_blocks(self) -> "DeviceSettings":
+        if self.screens and sum(1 for s in self.screens if s.sleep) > MAX_BLOCKS:
+            raise ValueError(f"En reposo caben {MAX_BLOCKS} pantallas como máximo")
+        return self
 
 
 class DevicePatch(BaseModel):
@@ -144,3 +166,21 @@ async def remove(device_id: str, request: Request, principal: CurrentPrincipal) 
 async def preview(device_id: str, request: Request, principal: CurrentPrincipal, settings: Annotated[Settings, Depends(get_settings)]) -> dict:
     """Exactly what the reader would get now (doesn't touch lastSeenAt)."""
     return await build_feed(request, await owned(request, principal, device_id), settings, datetime.now(UTC))
+
+
+class SleepPreviewIn(BaseModel):
+    """Unsaved settings from the dialog; missing ones fall back to the saved ones."""
+    screens: list[Screen] | None = Field(default=None, max_length=20)
+
+
+@router.post("/{device_id}/sleep-preview")
+async def sleep_preview(device_id: str, body: SleepPreviewIn, request: Request, principal: CurrentPrincipal,
+                        settings: Annotated[Settings, Depends(get_settings)]) -> dict:
+    """The sleep image as a PNG (data URL) for the web, from the dialog's current choices."""
+    d = await owned(request, principal, device_id)
+    if body.screens is not None:
+        await _check_data_screens(request, principal, body.screens)
+        d = {**d, "settings": {**(d.get("settings") or {}), "screens": [s.model_dump(exclude_none=True) for s in body.screens]}}
+    pic = await sleep_picture(request, d, settings, datetime.now(UTC), d.get("battery"), preview=True)
+    return {"png": "data:image/png;base64," + pic["png"], "blocks": pic["count"]}
+

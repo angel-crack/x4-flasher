@@ -4,11 +4,12 @@ import secrets
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
 
 from ..config import Settings, get_settings
-from ..feed import build_feed
+from ..feed import build_feed, sleep_on
+from ..sleep import FORMAT, sleep_picture, sleep_settings
 from ..security import hash_token, new_code, new_token
 
 router = APIRouter(prefix="/api/device", tags=["device"])
@@ -82,6 +83,38 @@ async def feed(
         seen["battery"] = x_battery
     await request.app.state.db.devices.update_one({"_id": device["_id"]}, {"$set": seen})
     return await build_feed(request, device, settings, now)
+
+
+@router.get("/sleep-image")
+async def sleep_image(
+    request: Request,
+    settings: Annotated[Settings, Depends(get_settings)],
+    device: Annotated[dict, Depends(current_device)],
+    battery: int | None = None,
+    if_none_match: Annotated[str | None, Header()] = None,
+    x_firmware: Annotated[str | None, Header()] = None,
+) -> Response:
+    """The sleep screen as raw 1-bit pixels (format in sleep.py). 304 when unchanged;
+    204 when the sleep screen is off. X-Refresh-Seconds says when to ask again."""
+    now = datetime.now(UTC)
+    battery = battery if battery is not None and 0 <= battery <= 100 else None
+    seen: dict = {"lastSeenAt": now}
+    if x_firmware:
+        seen["firmware"] = x_firmware[:60]
+    if battery is not None:
+        seen["battery"] = battery
+    await request.app.state.db.devices.update_one({"_id": device["_id"]}, {"$set": seen})
+
+    sl = sleep_settings(device)
+    headers = {"X-Refresh-Seconds": str(sl["refreshMinutes"] * 60), "Cache-Control": "no-store"}
+    if not sleep_on(device):
+        return Response(status_code=204, headers=headers)
+    pic = await sleep_picture(request, device, settings, now, battery)
+    headers["ETag"] = f'"{pic["etag"]}"'
+    if if_none_match and if_none_match.strip().strip('"') == pic["etag"]:
+        return Response(status_code=304, headers=headers)
+    headers["X-Image-Format"] = FORMAT
+    return Response(pic["bits"], media_type="application/octet-stream", headers=headers)
 
 
 def issue_device_token() -> tuple[str, str]:

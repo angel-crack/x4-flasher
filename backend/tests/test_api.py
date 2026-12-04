@@ -96,3 +96,41 @@ def test_settings_preview_isolation_and_delete(client):
 
 def test_stranger_is_refused(client):
     assert client.get("/api/devices", headers={"X-Dev-User": "stranger@example.com"}).status_code == 403
+
+
+def test_sleep_image(client):
+    device, token = pair(client)
+    auth = {"Authorization": f"Bearer {token}"}
+    # Off by default: 204, the reader goes back to its normal sleep screen.
+    r = client.get("/api/device/sleep-image", headers=auth)
+    assert r.status_code == 204 and r.headers["X-Refresh-Seconds"] == "300"
+    assert client.get("/api/device/sleep-image").status_code == 401
+
+    screens = [{"type": "text", "title": "Hola", "body": "a\nb", "sleep": True}, {"type": "status"}]
+    r = client.patch(f"/api/devices/{device['id']}", json={"settings": {"screens": screens, "sleep": {"enabled": True, "refreshMinutes": 15}}}, headers=ME)
+    assert r.status_code == 200, r.text
+    feed = client.get("/api/device/feed", headers=auth).json()
+    assert feed["sleep"] == {"enabled": True, "refreshSeconds": 900}
+
+    r = client.get("/api/device/sleep-image?battery=87", headers=auth)
+    assert r.status_code == 200 and len(r.content) == 48000
+    assert r.headers["X-Image-Format"] == "1bpp-msb-480x800" and r.headers["X-Refresh-Seconds"] == "900"
+    etag = r.headers["ETag"]
+    assert any(r.content) and not all(b == 0xFF for b in r.content)  # some ink, mostly paper
+    # Same data → 304; new data → new image.
+    assert client.get("/api/device/sleep-image?battery=85", headers={**auth, "If-None-Match": etag}).status_code == 304
+    assert client.get("/api/devices", headers=ME).json()[0]["battery"] == 85
+    screens[0]["body"] = "c"
+    client.patch(f"/api/devices/{device['id']}", json={"settings": {"screens": screens, "sleep": {"enabled": True}}}, headers=ME)
+    r = client.get("/api/device/sleep-image?battery=85", headers={**auth, "If-None-Match": etag})
+    assert r.status_code == 200 and r.headers["ETag"] != etag
+
+    # Preview (owner only) of unsaved screens, as a PNG.
+    p = client.post(f"/api/devices/{device['id']}/sleep-preview", json={"screens": screens}, headers=ME)
+    assert p.status_code == 200 and p.json()["png"].startswith("data:image/png;base64,") and p.json()["blocks"] == 1
+    assert client.post(f"/api/devices/{device['id']}/sleep-preview", json={}, headers=OTHER).status_code == 404
+
+    # Validation: at most 4 blocks, known intervals only.
+    too_many = [{"type": "text", "title": str(i), "body": "x", "sleep": True} for i in range(5)]
+    assert client.patch(f"/api/devices/{device['id']}", json={"settings": {"screens": too_many}}, headers=ME).status_code == 422
+    assert client.patch(f"/api/devices/{device['id']}", json={"settings": {"sleep": {"enabled": True, "refreshMinutes": 7}}}, headers=ME).status_code == 422

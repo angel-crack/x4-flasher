@@ -1,0 +1,174 @@
+"""The reader's sleep screen: a 1-bit image of the screens marked "en reposo".
+
+The reader sleeps with this image on the panel (e-ink keeps it without power),
+wakes every few minutes, asks for the image again and redraws only when it
+changed (ETag / If-None-Match).
+
+Image format ("1bpp-msb-480x800"): 480×800 pixels in portrait, as the reader
+is held; rows top to bottom, 60 bytes per row, most significant bit = leftmost
+pixel, bit 1 = black. 48 000 bytes, no header.
+"""
+
+import hashlib
+from datetime import datetime
+from functools import lru_cache
+from pathlib import Path
+
+from PIL import Image, ImageDraw, ImageFont
+
+WIDTH, HEIGHT = 480, 800
+FORMAT = "1bpp-msb-480x800"
+MAX_BLOCKS = 4
+REFRESH_CHOICES = (5, 15, 30, 60)
+DEFAULT_REFRESH_MINUTES = 5
+
+MARGIN = 22
+# DejaVu comes from the image (fonts-dejavu-core); Arial is a macOS fallback for local dev.
+FONTS = {
+    False: [Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"), Path("/System/Library/Fonts/Supplemental/Arial.ttf")],
+    True: [Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"), Path("/System/Library/Fonts/Supplemental/Arial Bold.ttf")],
+}
+
+
+@lru_cache(maxsize=16)
+def font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont:
+    for p in FONTS[bold]:
+        if p.exists():
+            return ImageFont.truetype(str(p), size)
+    return ImageFont.load_default(size)  # Pillow's own font (no accents); last resort
+
+
+def sleep_settings(device: dict) -> dict:
+    s = (device.get("settings") or {}).get("sleep") or {}
+    minutes = s.get("refreshMinutes") if s.get("refreshMinutes") in REFRESH_CHOICES else DEFAULT_REFRESH_MINUTES
+    return {"enabled": bool(s.get("enabled")), "refreshMinutes": minutes}
+
+
+def sleep_screen_indexes(device: dict) -> list[int]:
+    screens = (device.get("settings") or {}).get("screens") or []
+    return [i for i, s in enumerate(screens) if s.get("sleep")][:MAX_BLOCKS]
+
+
+def content_key(blocks: list[dict]) -> str:
+    """What the picture shows, without the clock: same data → same ETag."""
+    h = hashlib.sha256()
+    for b in blocks:
+        h.update((b.get("title") or "").encode())
+        for line in b.get("lines") or []:
+            h.update(b"\n" + line.encode())
+        h.update(b"\x00")
+    return h.hexdigest()[:24]
+
+
+def _fit(draw: ImageDraw.ImageDraw, text: str, f, width: int) -> str:
+    if draw.textlength(text, font=f) <= width:
+        return text
+    while text and draw.textlength(text + "…", font=f) > width:
+        text = text[:-1]
+    return text.rstrip() + "…"
+
+
+def _line(draw: ImageDraw.ImageDraw, y: int, line: str, f) -> None:
+    """Same rules as the reader's own screens: leading spaces indent, and a run
+    of 2+ spaces after some text puts the rest flush right."""
+    x, width = MARGIN, WIDTH - 2 * MARGIN
+    stripped = line.lstrip(" ")
+    if len(stripped) < len(line):
+        x, width = x + 20, width - 20
+    gap = stripped.rfind("  ")
+    if gap > 0 and stripped[gap:].strip():
+        label, value = stripped[:gap].rstrip(), stripped[gap:].strip()
+        vw = draw.textlength(value, font=f)
+        draw.text((x + width - vw, y), value, font=f, fill=0)
+        draw.text((x, y), _fit(draw, label, f, int(width - vw - 12)), font=f, fill=0)
+    else:
+        draw.text((x, y), _fit(draw, stripped, f, width), font=f, fill=0)
+
+
+def render(blocks: list[dict], footer: str) -> Image.Image:
+    img = Image.new("L", (WIDTH, HEIGHT), 255)
+    draw = ImageDraw.Draw(img)
+    foot_f = font(16)
+    foot_h = 34
+    top, bottom = MARGIN, HEIGHT - foot_h - 8
+    blocks = blocks or [{"title": "eink", "lines": ["Elige en la web qué mostrar en reposo."]}]
+
+    # Fewer blocks get bigger text.
+    n = len(blocks)
+    title_f, body_f = (font(30, True), font(24)) if n == 1 else (font(24, True), font(20)) if n == 2 else (font(21, True), font(17))
+    title_h = title_f.size + 10
+    line_h = body_f.size + 7
+    gap = 18
+    space = (bottom - top - gap * (n - 1)) // n
+
+    y = top
+    for b in blocks:
+        end = y + space
+        draw.text((MARGIN, y), _fit(draw, b.get("title") or "", title_f, WIDTH - 2 * MARGIN), font=title_f, fill=0)
+        y += title_h
+        draw.rectangle((MARGIN, y, WIDTH - MARGIN, y + 1), fill=0)
+        y += 8
+        lines = [ln for ln in b.get("lines") or []]
+        for ln in lines:
+            step = line_h if ln.strip() else line_h // 2
+            if y + step > end:
+                break
+            if ln.strip():
+                _line(draw, y, ln, body_f)
+            y += step
+        y = end + gap
+
+    draw.rectangle((0, HEIGHT - foot_h, WIDTH, HEIGHT - foot_h), fill=0)
+    fw = draw.textlength(footer, font=foot_f)
+    draw.text(((WIDTH - fw) / 2, HEIGHT - foot_h + 8), footer, font=foot_f, fill=0)
+    return img
+
+
+def to_bits(img: Image.Image) -> bytes:
+    """Packed 1-bit, bit 1 = black (Pillow's mode "1" uses 1 = white)."""
+    bw = img.convert("1", dither=Image.Dither.NONE)
+    return bytes(b ^ 0xFF for b in bw.tobytes())
+
+
+def footer_text(changed_at: datetime, battery: int | None) -> str:
+    text = f"actualizado {changed_at.strftime('%H:%M')}"
+    if battery is not None:
+        text += f"  ·  batería {battery}%"
+    return text
+
+
+async def sleep_picture(request, device: dict, settings, now_utc: datetime, battery: int | None,
+                        *, preview: bool = False) -> dict:
+    """{etag, bits | png, count}. The ETag covers the data (and battery in 10 % steps),
+    not the clock, so an unchanged screen costs the reader no redraw."""
+    import base64
+    import io
+    from zoneinfo import ZoneInfo
+
+    from .feed import build_feed
+
+    idx = sleep_screen_indexes(device)
+    prefs = device.get("settings") or {}
+    blocks: list[dict] = []
+    if idx:
+        chosen = [prefs["screens"][i] for i in idx]
+        feed = await build_feed(request, {**device, "settings": {**prefs, "screens": chosen}}, settings, now_utc)
+        # The status screen's clock would change the picture every minute; the footer
+        # already says when it was drawn.
+        blocks = [{**b, "lines": b["lines"][1:]} if b.get("type") == "status" else b for b in feed["screens"]]
+    etag = content_key(blocks) + (f"-b{battery // 10}" if battery is not None else "")
+
+    tz = ZoneInfo(prefs.get("timezone") or settings.default_timezone)
+    state = device.get("sleepState") or {}
+    changed_at = state.get("changedAt") if state.get("etag") == etag and not preview else now_utc
+    if not preview and state.get("etag") != etag:
+        await request.app.state.db.devices.update_one({"_id": device["_id"]}, {"$set": {"sleepState": {"etag": etag, "changedAt": now_utc}}})
+    img = render(blocks, footer_text(changed_at.astimezone(tz), battery))
+    out: dict = {"etag": etag, "count": len(idx)}
+    if preview:
+        buf = io.BytesIO()
+        img.convert("1", dither=Image.Dither.NONE).save(buf, "PNG")
+        out["png"] = base64.b64encode(buf.getvalue()).decode()
+    else:
+        out["bits"] = to_bits(img)
+    return out

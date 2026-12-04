@@ -23,6 +23,7 @@ from fastapi import Request
 from .config import Settings
 from .connectors import ConnectorError, fetch, select
 from .presets import APPS, PRESETS, Ctx, preset_screen
+from .sleep import sleep_screen_indexes, sleep_settings
 
 MAX_LINES = 40
 LINE_CHARS = 120
@@ -83,7 +84,13 @@ async def build_feed(request: Request, device: dict, settings: Settings, now_utc
         "device": {"id": device["_id"], "name": device.get("name") or ""},
         "screens": [next(built) if s.get("type") in PRESETS else build_screen(s, device, now, data.get(s.get("sourceId")))
                     for s in screens],
+        # The sleep screen (see sleep.py): the reader asks /api/device/sleep-image this often.
+        "sleep": {"enabled": sleep_on(device), "refreshSeconds": sleep_settings(device)["refreshMinutes"] * 60},
     }
+
+
+def sleep_on(device: dict) -> bool:
+    return sleep_settings(device)["enabled"] and bool(sleep_screen_indexes(device))
 
 
 # --- data screens ---------------------------------------------------------------
