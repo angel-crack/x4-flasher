@@ -182,7 +182,7 @@ def agenda_lines(events: list[dict], tenants: list[dict], today: date, tz: ZoneI
         for t, e in found:
             code = codes.get(e.get("tenantId"), "")
             when = t.strftime("%H:%M") if t else "Todo el día"
-            lines.append(clip(f"{when}  {e.get('title') or 'Sin título'}" + (f" [{code}]" if code and len(codes) > 1 else "")))
+            lines.append(clip(f"{when} · {e.get('title') or 'Sin título'}" + (f" [{code}]" if code and len(codes) > 1 else "")))
     return lines
 
 

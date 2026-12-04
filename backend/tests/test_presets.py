@@ -39,7 +39,7 @@ def test_agenda_today_with_repeats_and_all_day():
          "recurrence": {"freq": "monthly", "interval": 1, "count": 3}},  # Sep, Oct, Nov only
     ]
     lines = agenda_lines(events, TENANTS, today, BOG)
-    assert lines == ["Todo el día  Feriado [RU]", "09:30  Standup [RU]", "22:00  Cambio CUCM [CG]"]
+    assert lines == ["Todo el día · Feriado [RU]", "09:30 · Standup [RU]", "22:00 · Cambio CUCM [CG]"]
     # Tomorrow (Saturday): no standup, the change still running past midnight shows as all day.
     two = agenda_lines(events, TENANTS, today, BOG, days=2)
     assert two[0] == "— Hoy —" and two[4] == "— Mañana —"
