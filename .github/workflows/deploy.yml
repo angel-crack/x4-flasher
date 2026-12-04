@@ -76,22 +76,28 @@ jobs:
         run: |
           pio run -e "$FIRMWARE_ENV"
           sha=$(git rev-parse --short HEAD)
-          cp ".pio/build/$FIRMWARE_ENV/firmware.bin" "../firmware/build-$FIRMWARE_ENV-$sha.bin"
+          cp ".pio/build/$FIRMWARE_ENV/firmware.bin" "../public/firmware/build-$FIRMWARE_ENV-$sha.bin"
           python3 -c 'import json,sys; print(json.dumps({"name": sys.argv[1], "version": sys.argv[2], "notes": sys.argv[3], "committed": sys.argv[4]}))' \
             "$FIRMWARE_NAME" "$sha" "$(git log -1 --format=%s | cut -c1-120)" "$(git log -1 --format=%cI)" \
-            > "../firmware/build-$FIRMWARE_ENV-$sha.json"
+            > "../public/firmware/build-$FIRMWARE_ENV-$sha.json"
 
       - name: Generate firmware catalog
-        run: python3 scripts/make_manifest.py firmware
+        run: python3 scripts/make_manifest.py public/firmware
 
-      - name: Assemble site
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Build web app
         run: |
-          mkdir -p _site
-          cp -r index.html css js vendor firmware .nojekyll _site/
+          npm ci
+          npm run build
+          touch dist/.nojekyll
 
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: _site
+          path: dist
 
   deploy:
     needs: build

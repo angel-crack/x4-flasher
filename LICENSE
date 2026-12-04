@@ -4,8 +4,7 @@ Copyright (c) 2026 Angel Ubarnes
 
 Portions (OTA flashing flow, image validation, small-packet flash reads) are
 ported from crosspoint-tools, Copyright (c) 2025 SoFriendly, MIT License.
-vendor/esptool.js bundles esptool-js (Apache License 2.0, see
-vendor/esptool-js.LICENSE).
+The built site bundles esptool-js (Apache License 2.0) and Fluent UI (MIT).
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

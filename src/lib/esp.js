@@ -250,7 +250,7 @@ export const ESPRESSIF_VID = 0x303a;
 
 let esptool = null;
 async function loadEsptool() {
-  if (!esptool) esptool = await import('../vendor/esptool.js');
+  if (!esptool) esptool = await import('esptool-js');
   return esptool;
 }
 

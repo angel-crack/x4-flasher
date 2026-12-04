@@ -2,6 +2,20 @@
 
 Web app para instalar y gestionar el firmware de un **Xteink X4 Pro** (ESP32-S3) desde el navegador, por USB, sin instalar nada. Funciona en **Chrome o Edge** de escritorio (Web Serial).
 
+Hecha con **React + Vite + Fluent UI 9**.
+
+## Estructura
+
+| Ruta | Qué es |
+|---|---|
+| `src/lib/esp.js` | Lógica de la flash: particiones, otadata, validar imágenes, instalar, respaldar |
+| `src/useFlasher.js` | Estado y acciones (conectar, instalar, respaldos, monitor) |
+| `src/components/` | Tarjetas de la interfaz (Fluent UI) |
+| `src/App.jsx` | Página principal |
+| `public/firmware/` | Catálogo de "Mis builds" (`.bin` + `manifest.json`) |
+| `scripts/make_manifest.py` | Genera `manifest.json` leyendo cada `.bin` |
+| `.github/workflows/deploy.yml` | Compila tu firmware (opcional), compila la web y la publica en Pages |
+
 ## Qué hace
 
 - **Conectar** y ver el chip, MAC, tamaño de flash y la tabla de particiones.
@@ -35,15 +49,18 @@ Si el fork es privado, añade el secret `FIRMWARE_TOKEN` (token fine-grained con
 
 Para recompilar: **Actions → Build & deploy → Run workflow** (puedes indicar una rama, tag o commit). También acepta `repository_dispatch` con tipo `firmware-updated`, para dispararlo desde el workflow de tu fork en cada push.
 
-Cualquier `.bin` que pongas en `firmware/` también aparece en el catálogo; `scripts/make_manifest.py` genera `firmware/manifest.json` leyendo la descripción embebida en cada imagen. Un `firmware/<archivo>.json` opcional puede fijar `name`, `version` y `notes`.
+Cualquier `.bin` que pongas en `public/firmware/` también aparece en el catálogo; `scripts/make_manifest.py` genera `public/firmware/manifest.json` leyendo la descripción embebida en cada imagen. Un `public/firmware/<archivo>.json` opcional puede fijar `name`, `version` y `notes`.
 
 ## Probarlo en local
 
 ```bash
-python3 scripts/make_manifest.py firmware
-python3 -m http.server 8000
-# abre http://localhost:8000 en Chrome
+npm install
+python3 scripts/make_manifest.py public/firmware
+npm run dev
+# abre http://localhost:5173 en Chrome
 ```
+
+`npm run build` genera la web final en `dist/`.
 
 Web Serial solo funciona en `https://` o `localhost`.
 
