@@ -14,12 +14,15 @@ import { useDialog } from './useDialog.jsx';
 import { Connections, Sources } from './ConnectionsSections.jsx';
 
 // ?connected=… / ?connectError=… after Auth0 sends the browser back from Connect.
+// Read once at load: the page can mount more than once while sign-in settles,
+// and the first mount already cleans the address.
+const RETURN_PARAMS = new URLSearchParams(window.location.hash.split('?')[1] || '');
 function readNotice() {
-  const q = new URLSearchParams(window.location.hash.split('?')[1] || '');
+  const q = RETURN_PARAMS;
   if (q.get('connectError')) return { intent: 'error', text: q.get('connectError') };
-  if (q.get('connected')) return { intent: 'success', text: 'Conexión autorizada. Ya puedes usar sus datos en las pantallas.' };
   return null;
 }
+const justConnectedId = () => RETURN_PARAMS.get('connected');
 
 const useStyles = makeStyles({
   list: { display: 'flex', flexDirection: 'column', gap: '12px' },
@@ -58,6 +61,7 @@ export default function DevicesPage() {
   const [connections, setConnections] = useState([]);
   const [sources, setSources] = useState([]);
   const [notice, setNotice] = useState(readNotice);
+  const [justConnected] = useState(justConnectedId);
   const [error, setError] = useState(null);
   const [pairOpen, setPairOpen] = useState(false);
   const [editing, setEditing] = useState(null);
@@ -153,7 +157,7 @@ export default function DevicesPage() {
       </Section>
 
       <Connections api={api} connections={connections} sources={sources} reload={load} ask={ask} setNotice={setNotice}
-        connectEnabled={!!auth.config?.connectEnabled} />
+        connectEnabled={!!auth.config?.connectEnabled} justConnected={justConnected} />
       <Sources api={api} connections={connections} sources={sources} devices={devices || []} reload={load} ask={ask} setNotice={setNotice} />
 
       {pairOpen && <PairDialog onClose={(changed) => { setPairOpen(false); if (changed) load(); }} />}

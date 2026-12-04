@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Badge, Button, Menu, MenuItem, MenuList, MenuPopover, MenuTrigger, Text, Tooltip, makeStyles, tokens,
+  Badge, Button, Text, Tooltip, makeStyles, tokens,
 } from '@fluentui/react-components';
 import {
   Add20Regular, DataUsage24Regular, Delete20Regular, Edit20Regular, Eye20Regular, PlugConnected20Regular,
@@ -14,11 +14,29 @@ import FormDialog from './FormDialog.jsx';
  * A reader shows a data item through a screen of type "Un dato de tus conexiones".
  */
 
-const PRESETS = {
-  negentropix: { name: 'Negentropix', kind: 'auth0', baseUrl: 'https://negentropix.app', audience: 'https://api.negentropix.app' },
-  mylife: { name: 'MyLife', kind: 'auth0', baseUrl: 'https://life.negentropix.app', audience: 'https://life.negentropix.app' },
-  http: { name: '', kind: 'http', baseUrl: 'https://', audience: '', headerName: '' },
-};
+// Your own apps: shown as ready-made tiles with a single "Conectar".
+// testPath is a cheap call made right after connecting to show it works.
+const BUILT_IN = [
+  {
+    key: 'negentropix', name: 'Negentropix', kind: 'auth0', baseUrl: 'https://negentropix.app', audience: 'https://api.negentropix.app',
+    description: 'Tickets, tareas, agenda y proyectos.', testPath: '/api/me',
+  },
+  {
+    key: 'mylife', name: 'MyLife', kind: 'auth0', baseUrl: 'https://life.negentropix.app', audience: 'https://life.negentropix.app',
+    description: 'Gastos, cuentas y deudas.', testPath: '/v1/wallets',
+  },
+];
+const OTHER_API = { name: '', kind: 'http', baseUrl: 'https://', audience: '', headerName: '' };
+const builtInFor = (c) => BUILT_IN.find((b) => c.kind === 'auth0' && c.audience === b.audience);
+
+function summarize(data) {
+  if (Array.isArray(data)) return `${data.length} elemento${data.length === 1 ? '' : 's'}`;
+  if (data && typeof data === 'object') {
+    const name = data.email || data.name || data.displayName;
+    return name ? String(name) : `${Object.keys(data).length} campos`;
+  }
+  return String(data).slice(0, 60);
+}
 
 export const useConnStyles = makeStyles({
   list: { display: 'flex', flexDirection: 'column', gap: '8px' },
@@ -30,6 +48,11 @@ export const useConnStyles = makeStyles({
   muted: { color: tokens.colorNeutralForeground3 },
   mono: { fontFamily: tokens.fontFamilyMonospace, fontSize: '12px', wordBreak: 'break-all' },
   actions: { display: 'flex', gap: '4px', flexWrap: 'wrap' },
+  tiles: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '8px' },
+  tile: {
+    display: 'flex', alignItems: 'center', gap: '12px', padding: '14px', borderRadius: tokens.borderRadiusLarge,
+    border: `1px dashed ${tokens.colorBrandStroke1}`, backgroundColor: tokens.colorNeutralBackground1,
+  },
   bar: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' },
   pre: {
     margin: 0, padding: '12px', maxHeight: '50vh', overflow: 'auto', whiteSpace: 'pre-wrap', wordBreak: 'break-all',
@@ -40,10 +63,28 @@ export const useConnStyles = makeStyles({
 
 // --- Connections ----------------------------------------------------------------
 
-export function Connections({ api, connections, sources, reload, ask, setNotice, connectEnabled }) {
+export function Connections({ api, connections, sources, reload, ask, setNotice, connectEnabled, justConnected }) {
   const s = useConnStyles();
   const [edit, setEdit] = useState(null); // {initial, id?}
   const [test, setTest] = useState(null); // connection
+  const [busy, setBusy] = useState(null); // built-in key being connected
+  const checked = useRef(false);
+
+  // Back from Auth0: say which app is connected and prove it with a quick call.
+  useEffect(() => {
+    if (!justConnected || checked.current) return;
+    const c = connections.find((x) => x.id === justConnected);
+    if (!c) return;
+    checked.current = true;
+    const path = builtInFor(c)?.testPath;
+    if (!path) { setNotice({ intent: 'success', text: `${c.name} conectada ✓` }); return; }
+    setNotice({ intent: 'success', text: `${c.name} conectada. Comprobando…` });
+    api(`connections/${c.id}/test`, { method: 'POST', body: { path } })
+      .then((r) => setNotice(r.ok
+        ? { intent: 'success', text: `${c.name} conectada ✓ — responde bien (${summarize(r.data)}).` }
+        : { intent: 'warning', text: `${c.name} conectada, pero la prueba falló: ${r.error || `HTTP ${r.status}`}` }))
+      .catch((err) => setNotice({ intent: 'warning', text: `${c.name} conectada, pero la prueba falló: ${err.message}` }));
+  }, [justConnected, connections, api, setNotice]);
 
   const fields = [
     { key: 'name', label: 'Nombre', required: true },
@@ -74,7 +115,17 @@ export function Connections({ api, connections, sources, reload, ask, setNotice,
     try {
       const { url } = await api(`connections/${c.id}/connect`, { method: 'POST' });
       window.location.href = url;
-    } catch (err) { setNotice({ intent: 'error', text: err.message }); }
+    } catch (err) { setNotice({ intent: 'error', text: err.message }); setBusy(null); }
+  };
+
+  // One click: create the connection if it doesn't exist yet, then straight to Auth0.
+  const connectBuiltIn = async (b) => {
+    setBusy(b.key);
+    try {
+      const existing = connections.find((c) => builtInFor(c) === b);
+      const c = existing || await api('connections', { method: 'POST', body: { name: b.name, kind: b.kind, baseUrl: b.baseUrl, audience: b.audience } });
+      await connect(c);
+    } catch (err) { setNotice({ intent: 'error', text: err.message }); setBusy(null); }
   };
 
   const disconnect = async (c) => {
@@ -92,24 +143,35 @@ export function Connections({ api, connections, sources, reload, ask, setNotice,
   };
 
   const addMenu = (
-    <Menu>
-      <MenuTrigger disableButtonEnhancement><Button icon={<Add20Regular />}>Añadir</Button></MenuTrigger>
-      <MenuPopover>
-        <MenuList>
-          <MenuItem onClick={() => setEdit({ initial: PRESETS.negentropix })}>Negentropix</MenuItem>
-          <MenuItem onClick={() => setEdit({ initial: PRESETS.mylife })}>MyLife</MenuItem>
-          <MenuItem onClick={() => setEdit({ initial: PRESETS.http })}>Otra API…</MenuItem>
-        </MenuList>
-      </MenuPopover>
-    </Menu>
+    <Tooltip content="Cualquier API HTTPS, con clave opcional" relationship="description">
+      <Button icon={<Add20Regular />} style={{ whiteSpace: 'nowrap' }} onClick={() => setEdit({ initial: OTHER_API })}>Otra API</Button>
+    </Tooltip>
   );
+  // Built-in apps not connected yet appear as tiles; connected ones are listed below.
+  const pending = connectEnabled ? BUILT_IN.filter((b) => !connections.some((c) => builtInFor(c) === b && c.connected)) : [];
+  const listed = connections.filter((c) => !(builtInFor(c) && !c.connected && connectEnabled));
 
   return (
     <Section icon={<PlugConnected24Regular />} title="Conexiones" action={addMenu}
-      description={connectEnabled ? 'Tus apps de donde salen los datos. Negentropix y MyLife se autorizan una vez con tu cuenta; el servidor renueva el acceso solo.' : 'Tus apps de donde salen los datos. (Este servidor aún no tiene configurada la conexión con Auth0: por ahora solo APIs con clave.)'}>
+      description={connectEnabled ? 'Tus apps de donde salen los datos. Negentropix y MyLife se conectan con un clic usando tu cuenta; el servidor mantiene el acceso solo.' : 'Tus apps de donde salen los datos. (Este servidor aún no tiene configurada la conexión con Auth0: por ahora solo APIs con clave.)'}>
       <div className={s.list}>
-        {!connections.length && <Text className={s.muted}>Todavía no hay conexiones. Empieza por Negentropix o MyLife.</Text>}
-        {connections.map((c) => {
+        {pending.length > 0 && (
+          <div className={s.tiles}>
+            {pending.map((b) => (
+              <div key={b.key} className={s.tile}>
+                <div className={s.rowMain}>
+                  <Text weight="semibold">{b.name}</Text>
+                  <Text size={200} className={s.muted}>{b.description}</Text>
+                </div>
+                <Button appearance="primary" icon={<PlugConnected20Regular />} disabled={!!busy} onClick={() => connectBuiltIn(b)}>
+                  {busy === b.key ? 'Abriendo…' : 'Conectar'}
+                </Button>
+              </div>
+            ))}
+          </div>
+        )}
+        {!listed.length && !pending.length && <Text className={s.muted}>Todavía no hay conexiones.</Text>}
+        {listed.map((c) => {
           const used = sources.filter((x) => x.connectionId === c.id).length;
           return (
             <div key={c.id} className={s.row}>
