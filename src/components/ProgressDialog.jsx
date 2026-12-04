@@ -11,6 +11,7 @@ const useStyles = makeStyles({
   running: { color: tokens.colorNeutralForeground1, fontWeight: tokens.fontWeightSemibold },
   done: { color: tokens.colorNeutralForeground2 },
   ok: { color: tokens.colorPaletteGreenForeground1 },
+  bar: { transitionDuration: '0.1s', transitionTimingFunction: 'linear' },
 });
 
 export default function ProgressDialog({ progress }) {
@@ -37,7 +38,7 @@ export default function ProgressDialog({ progress }) {
                 validationState="none"
                 validationMessage={p.total ? `${(value * 100).toFixed(1)} % · ${fmtBytes(p.done)} de ${fmtBytes(p.total)}` : 'No desconectes el cable ni cierres esta pestaña.'}
               >
-                <ProgressBar value={value} thickness="large" />
+                <ProgressBar value={value} max={1} thickness="large" bar={{ className: s.bar }} />
               </Field>
               {p.total > 0 && <Text size={200}>No desconectes el cable ni cierres esta pestaña.</Text>}
             </DialogContent>

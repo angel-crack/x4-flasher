@@ -45,7 +45,16 @@ export function useFlasher() {
     });
   }, [addLog]);
 
-  const pct = useCallback((done, total) => setProgress((p) => (p ? { ...p, done, total } : p)), []);
+  // Flash reads report every 256-byte packet (hundreds per second). Rendering
+  // each one restarts the bar's CSS transition from its eased start, so the bar
+  // crawls while the text races ahead. Cap updates at ~10 per second.
+  const lastPct = useRef(0);
+  const pct = useCallback((done, total) => {
+    const now = performance.now();
+    if (done < total && now - lastPct.current < 100) return;
+    lastPct.current = now;
+    setProgress((p) => (p ? { ...p, done, total } : p));
+  }, []);
 
   const run = useCallback(async (title, steps, fn) => {
     if (busyRef.current) return undefined;
