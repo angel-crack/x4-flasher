@@ -33,17 +33,26 @@ export function AuthProvider({ children }) {
 }
 
 function Auth0Bridge({ config, children }) {
-  const { isAuthenticated, isLoading, user, loginWithRedirect, logout, getAccessTokenSilently } = useAuth0();
+  const { isAuthenticated, isLoading, user, error, loginWithRedirect, logout, getAccessTokenSilently } = useAuth0();
+  // Auth0 sends sign-in errors back as ?error=…&error_description=…: keep the
+  // text for the page, then clean the address so a reload doesn't repeat it.
+  const [signInError] = useState(() => new URLSearchParams(window.location.search).get('error_description'));
+  useEffect(() => {
+    if (!isLoading && window.location.search.includes('error=')) {
+      window.history.replaceState({}, '', `${window.location.pathname}#/devices`);
+    }
+  }, [isLoading]);
   const value = useMemo(() => ({
     available: true,
     config,
+    error: signInError || error?.message || null,
     loading: isLoading,
     signedIn: isAuthenticated,
     user: user ? { name: user.name || user.email, email: user.email } : null,
     login: () => loginWithRedirect(),
     logout: () => logout({ logoutParams: { returnTo: window.location.origin + window.location.pathname } }),
     headers: async () => ({ Authorization: `Bearer ${await getAccessTokenSilently()}` }),
-  }), [config, isAuthenticated, isLoading, user, loginWithRedirect, logout, getAccessTokenSilently]);
+  }), [config, signInError, error, isAuthenticated, isLoading, user, loginWithRedirect, logout, getAccessTokenSilently]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 

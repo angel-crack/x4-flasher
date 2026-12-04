@@ -94,6 +94,12 @@ export default function DevicesPage() {
   if (!auth.signedIn) {
     return (
       <Section icon={<PersonCircle24Regular />} title="Inicia sesión" description="Entra con tu cuenta de Negentropix para emparejar y gestionar tus lectores.">
+        {auth.error && (
+          <MessageBar intent="error"><MessageBarBody>
+            <strong>No se pudo iniciar sesión.</strong> {auth.error}
+            {/not authorized to access resource server/i.test(auth.error) && <> Revisa en Auth0 que la app tenga acceso de usuario autorizado a la API (APIs → eink API → Application Access).</>}
+          </MessageBarBody></MessageBar>
+        )}
         <div className={s.row}><Button appearance="primary" onClick={auth.login}>Iniciar sesión</Button></div>
       </Section>
     );
