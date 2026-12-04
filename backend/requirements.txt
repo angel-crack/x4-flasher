@@ -7,3 +7,5 @@ tzdata>=2025.2
 httpx>=0.27,<1
 cryptography>=44
 pillow>=11
+# fastapi 0.165 telemetry calls get_logger() the pre-1.46 way
+opentelemetry-api<1.46
