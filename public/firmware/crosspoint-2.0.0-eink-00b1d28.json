@@ -1,0 +1,2 @@
+{"name": "CrossPoint 2.0.0 + Pantallas eink + reposo", "version": "2.0.0-eink (00b1d28)", "committed": "2026-12-04T13:58:57-05:00",
+ "notes": "Pantalla de reposo con tus pantallas marcadas «En reposo»; despierta cada 5–60 min (~5 s), redibuja solo si cambió. Arregla: detectar el reposo sin abrir Pantallas eink, WiFi con varias redes guardadas, TLS 2,5× más rápido. Código: rama eink-client, commit 00b1d28."}

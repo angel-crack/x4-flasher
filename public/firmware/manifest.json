@@ -1,18 +1,18 @@
 {
   "builds": [
     {
-      "file": "crosspoint-2.0.0-eink-ec3978e.bin",
-      "size": 5415744,
+      "file": "crosspoint-2.0.0-eink-00b1d28.bin",
+      "size": 5427024,
       "chip": "ESP32-S3",
-      "sha256": "da55950311e8182eb9d0a23726eabd81be45e0ea9bf3e82afb1b6ca2f5d5fc41",
-      "md5": "7978574a588af8a0453c4495cfe8eb0d",
-      "version": "2.0.0-eink (ec3978e)",
+      "sha256": "07a46d6b21e7ffdc86db94df8ef052000eec052e481453fd9e3a7e4a32622936",
+      "md5": "3ab2316f29bffc5b30344465414009f7",
+      "version": "2.0.0-eink (00b1d28)",
       "project": "arduino-lib-builder",
       "built": "Jul 20 2026 10:51:03",
       "name": "CrossPoint 2.0.0 + Pantallas eink + reposo",
-      "committed": "2026-12-04T12:28:43-05:00",
-      "notes": "A\u00f1ade la pantalla de reposo: al dormir muestra las pantallas marcadas \u00abEn reposo\u00bb en la web y se actualiza sola cada 5\u201360 min sin encender la interfaz. C\u00f3digo: rama eink-client, commit ec3978e.",
-      "date": "2026-12-04 12:28"
+      "committed": "2026-12-04T13:58:57-05:00",
+      "notes": "Pantalla de reposo con tus pantallas marcadas \u00abEn reposo\u00bb; despierta cada 5\u201360 min (~5 s), redibuja solo si cambi\u00f3. Arregla: detectar el reposo sin abrir Pantallas eink, WiFi con varias redes guardadas, TLS 2,5\u00d7 m\u00e1s r\u00e1pido. C\u00f3digo: rama eink-client, commit 00b1d28.",
+      "date": "2026-12-04 13:58"
     },
     {
       "file": "crosspoint-2.0.0-eink-f455cbe.bin",
