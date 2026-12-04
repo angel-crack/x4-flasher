@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>X4 Flasher</title>
+  <meta name="description" content="Instala, respalda y gestiona el firmware de tu Xteink X4 Pro desde el navegador.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='6' y='2' width='20' height='28' rx='3' fill='%23222'/%3E%3Crect x='9' y='6' width='14' height='18' fill='%23eee'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="wrap top-inner">
+      <div class="brand">
+        <svg viewBox="0 0 32 32" width="28" height="28" aria-hidden="true"><rect x="6" y="2" width="20" height="28" rx="3" fill="currentColor"/><rect x="9" y="6" width="14" height="18" fill="var(--paper)"/><circle cx="16" cy="27" r="1.4" fill="var(--paper)"/></svg>
+        <div>
+          <strong>X4 Flasher</strong>
+          <span class="muted">Firmware para Xteink X4 Pro, desde el navegador</span>
+        </div>
+      </div>
+      <div id="conn-pill" class="pill">Sin conectar</div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div id="unsupported" class="banner warn" hidden>
+      Este navegador no puede hablar con el lector por USB. Abre esta página en <strong>Chrome</strong> o <strong>Edge</strong> en un ordenador (Web Serial).
+    </div>
+
+    <!-- 1. Connect -->
+    <section class="card" id="sec-connect">
+      <div class="card-head">
+        <span class="step">1</span>
+        <div>
+          <h2>Conecta el lector</h2>
+          <p class="muted">Conecta el X4 Pro por USB-C y pulsa el botón. El navegador te pedirá elegir el puerto.</p>
+        </div>
+      </div>
+      <div class="row">
+        <button id="btn-connect" class="btn primary">Conectar dispositivo</button>
+        <button id="btn-disconnect" class="btn" hidden>Desconectar</button>
+        <label class="check"><input type="checkbox" id="opt-allports"> Mostrar todos los puertos</label>
+      </div>
+      <details class="help">
+        <summary>¿No aparece el puerto o no conecta?</summary>
+        <ol>
+          <li>Usa un cable USB-C <strong>de datos</strong> (algunos solo cargan).</li>
+          <li>El lector debe estar <strong>encendido</strong>. Con CrossInk o el firmware de fábrica, la web lo pasa sola a modo descarga; la pantalla no cambia, es normal.</li>
+          <li>Si sigue sin responder (por ejemplo, tras un firmware que no arranca), desconecta el cable, mantén pulsado el botón de encendido hasta que se apague, vuelve a conectar y prueba otra vez.</li>
+          <li>Vuelve a pulsar <em>Conectar dispositivo</em> y elige el puerto <code>USB JTAG/serial debug unit</code> (Espressif).</li>
+          <li>En Windows, cierra cualquier otro programa que use el puerto (Arduino IDE, PlatformIO monitor…).</li>
+        </ol>
+      </details>
+    </section>
+
+    <!-- 2. Device -->
+    <section class="card" id="sec-device" hidden>
+      <div class="card-head">
+        <span class="step">2</span>
+        <div>
+          <h2>Tu dispositivo</h2>
+          <p class="muted">Lo que hay ahora mismo en la memoria del lector.</p>
+        </div>
+        <button id="btn-refresh" class="btn small ghost">Releer</button>
+      </div>
+      <dl id="dev-info" class="kv"></dl>
+      <div id="layout-note" class="banner" hidden></div>
+      <h3>Firmware instalado</h3>
+      <div id="slots" class="slots"></div>
+      <details class="help">
+        <summary>Tabla de particiones</summary>
+        <table class="table" id="parts"><thead><tr><th>Etiqueta</th><th>Tipo</th><th>Offset</th><th>Tamaño</th></tr></thead><tbody></tbody></table>
+      </details>
+    </section>
+
+    <!-- 3. Install -->
+    <section class="card" id="sec-install">
+      <div class="card-head">
+        <span class="step">3</span>
+        <div>
+          <h2>Instalar firmware</h2>
+          <p class="muted">Se escribe en el slot que <em>no</em> está en uso. Tus ajustes, libros y el bootloader no se tocan, y si el nuevo firmware no arranca, el lector vuelve solo al anterior.</p>
+        </div>
+      </div>
+      <div class="tabs" role="tablist">
+        <button class="tab active" data-tab="catalog" role="tab">Mis builds</button>
+        <button class="tab" data-tab="file" role="tab">Archivo .bin</button>
+        <button class="tab" data-tab="url" role="tab">Desde URL</button>
+      </div>
+      <div class="tab-panel" data-panel="catalog">
+        <div id="catalog" class="catalog"><p class="muted">Cargando catálogo…</p></div>
+      </div>
+      <div class="tab-panel" data-panel="file" hidden>
+        <label id="drop" class="drop">
+          <input type="file" id="file-input" accept=".bin,application/octet-stream" hidden>
+          <strong>Suelta aquí el firmware .bin</strong>
+          <span class="muted">o haz clic para elegirlo (por ejemplo <code>.pio/build/x4-pro/firmware.bin</code>)</span>
+        </label>
+      </div>
+      <div class="tab-panel" data-panel="url" hidden>
+        <div class="row">
+          <input type="url" id="url-input" class="input" placeholder="https://…/firmware.bin">
+          <button id="btn-url" class="btn">Descargar</button>
+        </div>
+        <p class="muted small">El servidor debe permitir CORS (GitHub Pages sí; las descargas directas de GitHub Releases no).</p>
+      </div>
+
+      <div id="fw-summary" class="fw-summary" hidden></div>
+      <div class="row">
+        <button id="btn-install" class="btn primary" disabled>Instalar</button>
+        <span id="install-hint" class="muted small">Conecta el lector y elige un firmware.</span>
+      </div>
+    </section>
+
+    <!-- 4. Backup & tools -->
+    <section class="card" id="sec-tools">
+      <div class="card-head">
+        <span class="step">4</span>
+        <div>
+          <h2>Respaldo y recuperación</h2>
+          <p class="muted">Haz un respaldo antes de probar tus builds.</p>
+        </div>
+      </div>
+      <div class="tools">
+        <div class="tool">
+          <h4>Respaldar firmware activo</h4>
+          <p class="muted small">Descarga el firmware que está corriendo como <code>.bin</code> instalable. Tarda unos minutos.</p>
+          <button class="btn needs-conn" id="btn-backup-app" disabled>Descargar .bin</button>
+        </div>
+        <div class="tool">
+          <h4>Volver al firmware anterior</h4>
+          <p class="muted small">Cambia el arranque al otro slot sin escribir firmware. Ideal si tu build falla.</p>
+          <button class="btn needs-conn" id="btn-swap" disabled>Cambiar de slot</button>
+        </div>
+        <div class="tool">
+          <h4>Volcado completo (16 MB)</h4>
+          <p class="muted small">Copia exacta de toda la flash: bootloader, particiones, ajustes y ambos slots. Tarda ~25 min.</p>
+          <button class="btn needs-conn" id="btn-backup-full" disabled>Descargar volcado</button>
+        </div>
+        <div class="tool danger">
+          <h4>Restaurar volcado completo</h4>
+          <p class="muted small">Sobrescribe <strong>toda</strong> la flash con un volcado de 16 MB hecho aquí. Úsalo solo para recuperar el lector.</p>
+          <button class="btn danger needs-conn" id="btn-restore-full" disabled>Elegir volcado…</button>
+          <input type="file" id="restore-input" accept=".bin" hidden>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. Monitor -->
+    <section class="card" id="sec-monitor">
+      <div class="card-head">
+        <span class="step">5</span>
+        <div>
+          <h2>Monitor serie</h2>
+          <p class="muted">Lee los logs de tu firmware mientras el lector está encendido normalmente (no en modo descarga). Útil para depurar.</p>
+        </div>
+      </div>
+      <div class="row">
+        <button id="btn-monitor" class="btn">Abrir monitor</button>
+        <button id="btn-monitor-clear" class="btn ghost small">Limpiar</button>
+        <label class="check"><input type="checkbox" id="opt-autoscroll" checked> Autoscroll</label>
+      </div>
+      <pre id="monitor" class="console" hidden></pre>
+    </section>
+
+    <details class="card log-card">
+      <summary>Registro técnico <button id="btn-copy-log" class="btn ghost small">Copiar</button></summary>
+      <pre id="log" class="console"></pre>
+    </details>
+  </main>
+
+  <footer class="wrap foot muted small">
+    Basado en el flujo OTA de <a href="https://github.com/crosspoint-reader/crosspoint-tools" target="_blank" rel="noopener">crosspoint-tools</a> (MIT) y <a href="https://github.com/espressif/esptool-js" target="_blank" rel="noopener">esptool-js</a> (Apache-2.0). Úsalo bajo tu responsabilidad.
+  </footer>
+
+  <!-- Progress dialog -->
+  <dialog id="progress" class="dialog">
+    <h3 id="prog-title">Trabajando…</h3>
+    <ol id="prog-steps" class="steps"></ol>
+    <div class="bar"><div id="prog-bar"></div></div>
+    <p id="prog-pct" class="muted small"></p>
+    <p class="muted small">No desconectes el cable ni cierres esta pestaña.</p>
+  </dialog>
+
+  <!-- Message dialog -->
+  <dialog id="msg" class="dialog">
+    <h3 id="msg-title"></h3>
+    <div id="msg-body"></div>
+    <div class="row end" id="msg-actions"></div>
+  </dialog>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,104 @@
+# Publishes the flasher on GitHub Pages.
+# If the repository variable FIRMWARE_REPO is set (e.g. "your-user/crossink"),
+# it also compiles that firmware for the X4 Pro and lists it under "Mis builds".
+name: Build & deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      firmware_ref:
+        description: "Branch, tag or commit of the firmware to build (default: its main branch)"
+        required: false
+  repository_dispatch:
+    types: [firmware-updated]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+env:
+  FIRMWARE_REPO: ${{ vars.FIRMWARE_REPO }}
+  FIRMWARE_ENV: ${{ vars.FIRMWARE_ENV || 'x4-pro' }}
+  FIRMWARE_NAME: ${{ vars.FIRMWARE_NAME || 'Mi firmware' }}
+  FIRMWARE_REF: ${{ github.event.inputs.firmware_ref || github.event.client_payload.ref || '' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check out firmware
+        if: env.FIRMWARE_REPO != ''
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.FIRMWARE_REPO }}
+          ref: ${{ env.FIRMWARE_REF }}
+          path: fw
+          submodules: recursive
+          # For a private firmware repo, add a FIRMWARE_TOKEN secret (fine-grained PAT, read-only contents).
+          token: ${{ secrets.FIRMWARE_TOKEN || github.token }}
+
+      - uses: actions/setup-python@v5
+        if: env.FIRMWARE_REPO != ''
+        with:
+          python-version: "3.13"
+
+      - uses: astral-sh/setup-uv@v6
+        if: env.FIRMWARE_REPO != ''
+
+      - name: Cache PlatformIO
+        if: env.FIRMWARE_REPO != ''
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.platformio/packages
+            ~/.platformio/platforms
+          key: pio-${{ env.FIRMWARE_ENV }}-${{ hashFiles('fw/platformio.ini') }}
+
+      - name: Install PlatformIO (pioarduino, same pin as CrossInk)
+        if: env.FIRMWARE_REPO != ''
+        run: |
+          uv venv --python "$pythonLocation/bin/python" "$HOME/.platformio/penv"
+          uv pip install --python "$HOME/.platformio/penv/bin/python" "pioarduino==${{ vars.PIOARDUINO_VERSION || '6.1.19' }}"
+          echo "$HOME/.platformio/penv/bin" >> "$GITHUB_PATH"
+
+      - name: Build firmware
+        if: env.FIRMWARE_REPO != ''
+        working-directory: fw
+        run: |
+          pio run -e "$FIRMWARE_ENV"
+          sha=$(git rev-parse --short HEAD)
+          cp ".pio/build/$FIRMWARE_ENV/firmware.bin" "../firmware/build-$FIRMWARE_ENV-$sha.bin"
+          python3 -c 'import json,sys; print(json.dumps({"name": sys.argv[1], "version": sys.argv[2], "notes": sys.argv[3], "committed": sys.argv[4]}))' \
+            "$FIRMWARE_NAME" "$sha" "$(git log -1 --format=%s | cut -c1-120)" "$(git log -1 --format=%cI)" \
+            > "../firmware/build-$FIRMWARE_ENV-$sha.json"
+
+      - name: Generate firmware catalog
+        run: python3 scripts/make_manifest.py firmware
+
+      - name: Assemble site
+        run: |
+          mkdir -p _site
+          cp -r index.html css js vendor firmware .nojekyll _site/
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
