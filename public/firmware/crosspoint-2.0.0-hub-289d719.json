@@ -1,0 +1,2 @@
+{"name": "CrossPoint 2.0.0 + Hub UI (fase 1)", "version": "2.0.0-eink hub (289d719)", "committed": "2026-12-05T01:19:58-05:00",
+ "notes": "Nueva interfaz con 5 pestañas abajo: Hoy (siguiente evento, libro actual, tickets críticos, presupuesto, pendientes), Leer, Trabajo (Negentropix), Vida (MyLife) y Más. Datos de eink.negentropix.app guardados en la SD; se actualizan solos con Wi-Fi. El lector de libros no cambia. Incluye la pantalla de reposo. Código: rama hub-ui, commit 289d719."}

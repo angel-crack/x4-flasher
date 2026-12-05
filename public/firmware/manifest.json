@@ -1,6 +1,20 @@
 {
   "builds": [
     {
+      "file": "crosspoint-2.0.0-hub-289d719.bin",
+      "size": 5432640,
+      "chip": "ESP32-S3",
+      "sha256": "e1d2d67c5da16f68ae7205a007a6492358d2f7771b4ae27f0b3cd713ff8c9542",
+      "md5": "6814db6d4e8647d09a2f6a70618e9230",
+      "version": "2.0.0-eink hub (289d719)",
+      "project": "arduino-lib-builder",
+      "built": "Jul 20 2026 10:51:03",
+      "name": "CrossPoint 2.0.0 + Hub UI (fase 1)",
+      "committed": "2026-12-05T01:19:58-05:00",
+      "notes": "Nueva interfaz con 5 pesta\u00f1as abajo: Hoy (siguiente evento, libro actual, tickets cr\u00edticos, presupuesto, pendientes), Leer, Trabajo (Negentropix), Vida (MyLife) y M\u00e1s. Datos de eink.negentropix.app guardados en la SD; se actualizan solos con Wi-Fi. El lector de libros no cambia. Incluye la pantalla de reposo. C\u00f3digo: rama hub-ui, commit 289d719.",
+      "date": "2026-12-05 01:19"
+    },
+    {
       "file": "crosspoint-2.0.0-eink-00b1d28.bin",
       "size": 5427024,
       "chip": "ESP32-S3",
