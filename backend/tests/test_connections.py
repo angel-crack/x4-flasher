@@ -153,7 +153,7 @@ def test_data_screens_in_the_feed(client, world):
     auth = {"Authorization": f"Bearer {token}"}
     feed = client.get("/api/device/feed", headers=auth).json()
     _, t, b, w = feed["screens"]
-    assert t == {"type": "data", "title": "Afuera", "lines": ["21"], "data": 21}
+    assert t == {"type": "data", "app": "", "title": "Afuera", "lines": ["21"], "data": 21}
     assert b["error"] and "selection" in b["error"] and b["lines"][0].startswith("No se pudo")
     assert w["lines"] == ["temp: 21", "key: k123"]
 
