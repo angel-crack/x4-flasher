@@ -18,7 +18,7 @@ from tests.test_presets import BOG, TENANTS, WALLETS, iso, tx
 def test_effort_and_markdown():
     assert [effort(x) for x in (0, None, 30, 60, 90, 125, "x")] == ["", "", "30m", "1h", "1h30", "2h05", ""]
     md = "# Título\n\n**Bold** and _it_ with [link](http://x) and `code`\n- uno\n* dos\n- [x] hecho\n> cita\n```\nraw\n```\n\n\n\nfin"
-    assert md_plain(md) == "Título\n\nBold and it with link and code\n• uno\n• dos\n☑ hecho\ncita\nraw\n\nfin"
+    assert md_plain(md) == "Título\n\nBold and it with link and code\n• uno\n• dos\n• [x] hecho\ncita\nraw\n\nfin"
     assert md_plain("snake_case_name stays") == "snake_case_name stays"
     assert md_plain("x" * 50, limit=10) == "x" * 9 + "…"
 

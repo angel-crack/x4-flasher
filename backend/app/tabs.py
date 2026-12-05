@@ -88,7 +88,7 @@ def md_plain(text: Any, limit: int = TEXT_CHARS) -> str:
             continue
         line = re.sub(r"^\s{0,3}#{1,6}\s+", "", line)
         line = re.sub(r"^\s*>\s?", "", line)
-        line = re.sub(r"^(\s*)[-*+]\s+\[( |x|X)\]\s+", lambda m: m.group(1) + ("☑ " if m.group(2).strip() else "☐ "), line)
+        line = re.sub(r"^(\s*)[-*+]\s+\[( |x|X)\]\s+", lambda m: m.group(1) + ("• [x] " if m.group(2).strip() else "• [ ] "), line)
         line = re.sub(r"^(\s*)[-*+]\s+", r"\1• ", line)
         line = re.sub(r"!\[([^\]]*)\]\([^)]*\)", r"\1", line)
         line = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", line)
