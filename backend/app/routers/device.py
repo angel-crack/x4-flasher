@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 
 from ..config import Settings, get_settings
 from ..feed import build_feed, sleep_on
+from ..home import build_home
 from ..sleep import FORMAT, sleep_picture, sleep_settings
 from ..security import hash_token, new_code, new_token
 
@@ -83,6 +84,25 @@ async def feed(
         seen["battery"] = x_battery
     await request.app.state.db.devices.update_one({"_id": device["_id"]}, {"$set": seen})
     return await build_feed(request, device, settings, now)
+
+
+@router.get("/home")
+async def home(
+    request: Request,
+    settings: Annotated[Settings, Depends(get_settings)],
+    device: Annotated[dict, Depends(current_device)],
+    x_firmware: Annotated[str | None, Header()] = None,
+    x_battery: Annotated[int | None, Header()] = None,
+) -> dict:
+    """The hub UI's start screen (Hoy) and its Trabajo / Vida tabs; see home.py."""
+    now = datetime.now(UTC)
+    seen = {"lastSeenAt": now}
+    if x_firmware:
+        seen["firmware"] = x_firmware[:60]
+    if x_battery is not None and 0 <= x_battery <= 100:
+        seen["battery"] = x_battery
+    await request.app.state.db.devices.update_one({"_id": device["_id"]}, {"$set": seen})
+    return await build_home(request, device, settings, now)
 
 
 @router.get("/sleep-image")

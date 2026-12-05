@@ -5,7 +5,7 @@ streaming JSON parser in a few KB of RAM:
 
     {"v": 1, "serverTime": "...", "refreshMinutes": 15,
      "device": {"id": "...", "name": "..."},
-     "screens": [{"type": "text", "title": "...", "lines": ["...", "..."]}]}
+     "screens": [{"type": "text", "app": "", "title": "...", "lines": ["...", "..."]}]}
 
 Every screen has a `type`, a `title` and plain-text `lines`, so a reader that
 doesn't know a type can still draw it as text. A `data` screen shows one data
@@ -82,11 +82,18 @@ async def build_feed(request: Request, device: dict, settings: Settings, now_utc
         "serverTime": now.isoformat(timespec="seconds"),
         "refreshMinutes": int(prefs.get("refreshMinutes") or settings.default_refresh_minutes),
         "device": {"id": device["_id"], "name": device.get("name") or ""},
-        "screens": [next(built) if s.get("type") in PRESETS else build_screen(s, device, now, data.get(s.get("sourceId")))
+        "screens": [with_app(next(built) if s.get("type") in PRESETS else build_screen(s, device, now, data.get(s.get("sourceId"))))
                     for s in screens],
         # The sleep screen (see sleep.py): the reader asks /api/device/sleep-image this often.
         "sleep": {"enabled": sleep_on(device), "refreshSeconds": sleep_settings(device)["refreshMinutes"] * 60},
     }
+
+
+def with_app(screen: dict) -> dict:
+    """Which of the person's apps a screen comes from ("negentropix", "mylife" or ""),
+    so the reader's hub can put it under Trabajo or Vida."""
+    preset = PRESETS.get(screen.get("type"))
+    return {**screen, "app": preset.app if preset else ""}
 
 
 def sleep_on(device: dict) -> bool:
