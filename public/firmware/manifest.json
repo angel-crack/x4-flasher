@@ -1,6 +1,20 @@
 {
   "builds": [
     {
+      "file": "crosspoint-2.0.0-hub-78aa064.bin",
+      "size": 5446544,
+      "chip": "ESP32-S3",
+      "sha256": "1c7a4fd84615e098012d9a62a4d5ba467275f064cb95c4646cc2cf7385380998",
+      "md5": "895dcb784aa7cd1c5b400a9b4a9cd7f9",
+      "version": "2.0.0-eink hub (78aa064)",
+      "project": "arduino-lib-builder",
+      "built": "Jul 20 2026 10:51:03",
+      "name": "CrossPoint 2.0.0 + Hub UI (fase 2)",
+      "committed": "2026-12-05T18:43:11-05:00",
+      "notes": "Trabajo y Vida nativos: tarjetas con agenda, tareas (con esfuerzo), tickets (severidad primero) y avance del sprint; gastos del mes con barra contra ingresos, categor\u00edas, saldos, deudas y \u00faltimos movimientos. Filtro por tenant en Trabajo. Toca un ticket para ver su GCI (tambi\u00e9n tareas y eventos). Se desplaza con deslizar o los botones laterales; los datos quedan en la SD. En Leer, los libros sin portada muestran el t\u00edtulo. C\u00f3digo: rama hub-ui, commit 78aa064.",
+      "date": "2026-12-05 18:43"
+    },
+    {
       "file": "crosspoint-2.0.0-hub-289d719.bin",
       "size": 5432640,
       "chip": "ESP32-S3",
