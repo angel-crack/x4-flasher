@@ -262,29 +262,39 @@ def wallet_for(t: dict, wallets: list[dict]) -> str | None:
     return best[1] if best else None
 
 
-def balance_lines(wallets: list[dict], txs: list[dict]) -> list[str]:
-    """Balance from each wallet's check-in plus every movement after it."""
-    cur = _currency(txs)
+def wallet_balances(wallets: list[dict], txs: list[dict]) -> list[tuple[dict, int | None]]:
+    """(wallet, balance in minor units or None without a check-in): the check-in plus every movement after it."""
     placed = [(t, wallet_for(t, wallets)) for t in txs if t.get("amountMinor") is not None]
-    lines = []
+    out: list[tuple[dict, int | None]] = []
     for w in wallets or []:
         b = w.get("balance")
         if not b:
-            lines.append(amount_line(w.get("name", ""), "sin saldo"))
+            out.append((w, None))
             continue
         at, total = parse_dt(b.get("at")), int(b.get("amountMinor") or 0)
         for t, wid in placed:
             when = tx_date(t)
             if at is None or when is None or when <= at or wid == t.get("transferWalletId"):
                 continue
-            out = t.get("direction") != "in"
+            out_ = t.get("direction") != "in"
             amt = int(t["amountMinor"])
             if wid == w["id"]:
-                total += -amt if out else amt
+                total += -amt if out_ else amt
             elif t.get("transferWalletId") == w["id"]:
-                total += amt if out else -amt
-        value = money(total, cur) + (" disp." if w.get("kind") == "credit" else "")
-        lines.append(amount_line(w.get("name", ""), value))
+                total += amt if out_ else -amt
+        out.append((w, total))
+    return out
+
+
+def balance_lines(wallets: list[dict], txs: list[dict]) -> list[str]:
+    """Balance from each wallet's check-in plus every movement after it."""
+    cur = _currency(txs)
+    lines = []
+    for w, total in wallet_balances(wallets, txs):
+        if total is None:
+            lines.append(amount_line(w.get("name", ""), "sin saldo"))
+        else:
+            lines.append(amount_line(w.get("name", ""), money(total, cur) + (" disp." if w.get("kind") == "credit" else "")))
     return lines or ["Aún no tienes billeteras."]
 
 

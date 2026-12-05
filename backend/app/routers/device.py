@@ -9,7 +9,9 @@ from pydantic import BaseModel, Field
 
 from ..config import Settings, get_settings
 from ..feed import build_feed, sleep_on
+from ..connectors import ConnectorError
 from ..home import build_home
+from ..tabs import TABS, NotFound, build_item, build_tab
 from ..sleep import FORMAT, sleep_picture, sleep_settings
 from ..security import hash_token, new_code, new_token
 
@@ -103,6 +105,62 @@ async def home(
         seen["battery"] = x_battery
     await request.app.state.db.devices.update_one({"_id": device["_id"]}, {"$set": seen})
     return await build_home(request, device, settings, now)
+
+
+async def _seen(request: Request, device: dict, now: datetime, firmware: str | None, battery: int | None) -> None:
+    seen: dict = {"lastSeenAt": now}
+    if firmware:
+        seen["firmware"] = firmware[:60]
+    if battery is not None and 0 <= battery <= 100:
+        seen["battery"] = battery
+    await request.app.state.db.devices.update_one({"_id": device["_id"]}, {"$set": seen})
+
+
+@router.get("/tab/{name}")
+async def tab(
+    name: str,
+    request: Request,
+    settings: Annotated[Settings, Depends(get_settings)],
+    device: Annotated[dict, Depends(current_device)],
+    tenant: str = "all",
+    x_firmware: Annotated[str | None, Header()] = None,
+    x_battery: Annotated[int | None, Header()] = None,
+) -> dict:
+    """The hub UI's Trabajo / Vida tab as typed blocks; see tabs.py."""
+    if name not in TABS:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Unknown tab")
+    now = datetime.now(UTC)
+    await _seen(request, device, now, x_firmware, x_battery)
+    return await build_tab(request, device, settings, now, name, tenant[:64])
+
+
+@router.get("/item/{kind}/{item_id}")
+async def item(
+    kind: str,
+    item_id: str,
+    request: Request,
+    settings: Annotated[Settings, Depends(get_settings)],
+    device: Annotated[dict, Depends(current_device)],
+) -> dict:
+    """One ticket (with its GCI), task or event for a detail screen, from the person's own tenants."""
+    if kind not in ("ticket", "task", "event"):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Unknown kind")
+    try:
+        return await build_item(request, device, settings, datetime.now(UTC), kind, item_id[:64])
+    except NotFound:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Not found") from None
+    except ConnectorError as exc:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from None
+
+
+@router.get("/ticket/{item_id}")
+async def ticket(
+    item_id: str,
+    request: Request,
+    settings: Annotated[Settings, Depends(get_settings)],
+    device: Annotated[dict, Depends(current_device)],
+) -> dict:
+    return await item("ticket", item_id, request, settings, device)
 
 
 @router.get("/sleep-image")
