@@ -1,6 +1,20 @@
 {
   "builds": [
     {
+      "file": "crosspoint-2.0.0-hub-89ae391.bin",
+      "size": 5484784,
+      "chip": "ESP32-S3",
+      "sha256": "4bd333118c743f44a903057937d0f4f5d5b3a622ac425d619e3410403ee75c66",
+      "md5": "73be53c68ddb69d423871ae25b912c3d",
+      "version": "2.0.0-eink hub (89ae391)",
+      "project": "arduino-lib-builder",
+      "built": "Jul 20 2026 10:51:03",
+      "name": "CrossPoint 2.0.0 + Hub UI (fase 4.1 \u00b7 Bluetooth)",
+      "committed": "2026-12-05T21:36:31-05:00",
+      "notes": "Fase 4 con un arreglo: si la primera conexi\u00f3n a internet falla tras la ventana Bluetooth o con la red ocupada, reintenta una vez antes de marcar \u00abUnsync\u00bb. Sincroniza con el iPhone por Bluetooth primero; si no responde usa el Wi-Fi, y si tampoco hay Wi-Fi marca \u00abUnsync\u00bb. El estado (Synced \u00b7 BT / Synced \u00b7 Wi-Fi / Unsync) se ve en Hoy, Trabajo, Vida, Leer y al pie de la pantalla de reposo. C\u00f3digo: rama hub-ui, commit 89ae391.",
+      "date": "2026-12-05 21:36"
+    },
+    {
       "file": "crosspoint-2.0.0-hub-640f772.bin",
       "size": 5484704,
       "chip": "ESP32-S3",
