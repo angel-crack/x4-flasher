@@ -63,6 +63,11 @@ def parse_upload(raw: bytes) -> tuple[list[SessionIn], int]:
     items = data.get("sessions") if isinstance(data, dict) else None
     if not isinstance(items, list):
         raise ValueError("Expected {\"sessions\": [...]}")
+    return parse_items(items)
+
+
+def parse_items(items: list) -> tuple[list[SessionIn], int]:
+    """Sessions that validate (long text cut first), and how many were skipped."""
     out, skipped = [], 0
     for item in items[:MAX_UPLOAD]:
         if isinstance(item, dict):
