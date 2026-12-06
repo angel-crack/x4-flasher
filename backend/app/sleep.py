@@ -156,6 +156,17 @@ async def sleep_picture(request, device: dict, settings, now_utc: datetime, batt
         # The status screen's clock would change the picture every minute; the footer
         # already says when it was drawn.
         blocks = [{**b, "lines": b["lines"][1:]} if b.get("type") == "status" else b for b in feed["screens"]]
+    # Today's habits (reading from the reader itself, the rest from MyLife) on top.
+    try:
+        from .presets import Ctx
+        from .reading import habit_lines, today_rows
+        tzname = prefs.get("timezone") or settings.default_timezone
+        rows = await today_rows(Ctx(request, device["ownerSub"], now_utc.astimezone(ZoneInfo(tzname))))
+        if rows:
+            blocks = [{"title": "Hábitos de hoy", "lines": habit_lines(rows)}] + blocks[: MAX_BLOCKS - 1]
+    except Exception:  # the sleep picture must never fail because of habits
+        import logging
+        logging.getLogger(__name__).exception("Habits for the sleep picture failed")
     etag = content_key(blocks) + (f"-b{battery // 10}" if battery is not None else "")
 
     tz = ZoneInfo(prefs.get("timezone") or settings.default_timezone)

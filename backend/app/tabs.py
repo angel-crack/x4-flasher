@@ -62,8 +62,12 @@ PRIORITY = {1: "Crítica", 2: "Alta", 3: "Media", 4: "Baja"}
 
 # --- pure helpers (tested with sample payloads) ------------------------------------------
 
+# Emoji and pictographs: the reader's fonts have none (they would show as boxes).
+EMOJI = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\uFE0F\u200D]")
+
+
 def cut(text: Any, n: int = LABEL_CHARS) -> str:
-    s = " ".join(str(text or "").split())
+    s = " ".join(EMOJI.sub("", str(text or "")).split())
     return s if len(s) <= n else s[: n - 1].rstrip() + "…"
 
 
@@ -304,6 +308,11 @@ async def _debts(ctx: Ctx) -> list[dict]:
     return debt_blocks(_list(await ctx.get("mylife", "/v1/debts")), _list(await ctx.get("mylife", "/v1/people")))
 
 
+async def _habits(ctx: Ctx) -> list[dict]:
+    from .reading import habit_blocks, today_rows
+    return habit_blocks(await today_rows(ctx))
+
+
 async def _recent(ctx: Ctx) -> list[dict]:
     rows = recent_rows(_list(await ctx.get("mylife", "/v1/transactions?limit=24")), ctx.tz)
     return [{"t": "list", "rows": rows}] if rows else []
@@ -318,6 +327,7 @@ TABS: dict[str, list[tuple[str, str, str, Section, str]]] = {
         ("sprints", "Sprint activo", "negentropix", _sprints, "Ningún sprint activo."),
     ],
     "vida": [
+        ("habits", "Hábitos de hoy", "", _habits, "Sin hábitos para hoy."),
         ("month", "Gastos del mes", "mylife", _month, "Sin gastos en este periodo."),
         ("categories", "Por categoría", "mylife", _categories, "Sin gastos en este periodo."),
         ("balances", "Saldos", "mylife", _balances, "Aún no tienes billeteras."),
@@ -328,6 +338,14 @@ TABS: dict[str, list[tuple[str, str, str, Section, str]]] = {
 
 
 async def _section(ctx: Ctx, tab: str, sid: str, title: str, app: str, run: Section, empty: str) -> dict:
+    if not app:  # habits: not cached, they move with every reading session
+        out: dict = {"id": sid, "title": title, "empty": empty, "blocks": []}
+        try:
+            out["blocks"] = await run(ctx)
+        except Exception as exc:
+            log.exception("Tab section %s/%s failed", tab, sid)
+            out["error"] = cut(str(exc) if isinstance(exc, ConnectorError) else "error inesperado", 120)
+        return out
     key = "tab:" + hashlib.sha256(json.dumps([ctx.owner, tab, sid, str(ctx.tz), ctx.now.date().isoformat()]).encode()).hexdigest()[:32]
     db = ctx.request.app.state.db
     now = datetime.now(UTC)
@@ -356,8 +374,8 @@ def _ctx(request: Request, device: dict, settings: Settings, now_utc: datetime) 
 async def build_tab(request: Request, device: dict, settings: Settings, now_utc: datetime, tab: str, tenant: str = "all") -> dict:
     ctx = _ctx(request, device, settings, now_utc)
     specs = TABS[tab]
-    apps = {app for _, _, app, _, _ in specs}
-    connected = {app for app in apps if await ctx.connection(app) is not None}
+    apps = {app for _, _, app, _, _ in specs if app}
+    connected = {app for app in apps if await ctx.connection(app) is not None} | {""}
     sections = await asyncio.gather(*(_section(ctx, tab, *spec) for spec in specs if spec[2] in connected))
     sections = list(sections)
     tenants: list[dict] = []
@@ -369,6 +387,8 @@ async def build_tab(request: Request, device: dict, settings: Settings, now_utc:
     if tenant and tenant != "all":
         sections = filter_tenant(sections, tenant)
     missing = sorted(apps - connected)
+    # Habits only when there is something to show (a reader session or MyLife habits).
+    sections = [s for s in sections if s["id"] != "habits" or s["blocks"] or s.get("error")]
     return {
         "v": 1, "tab": tab, "ts": int(now_utc.timestamp()), "updatedAt": ctx.now.strftime("%H:%M"),
         "tenants": tenants, "sections": sections,

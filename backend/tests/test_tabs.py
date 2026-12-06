@@ -15,6 +15,11 @@ from tests.test_connections import client, world  # noqa: F401 (fixtures)
 from tests.test_presets import BOG, TENANTS, WALLETS, iso, tx
 
 
+def test_cut_drops_emoji():
+    from app.tabs import cut
+    assert cut("Padel 🎾") == "Padel" and cut("Café ☕️ y más") == "Café y más"
+
+
 def test_effort_and_markdown():
     assert [effort(x) for x in (0, None, 30, 60, 90, 125, "x")] == ["", "", "30m", "1h", "1h30", "2h05", ""]
     md = "# Título\n\n**Bold** and _it_ with [link](http://x) and `code`\n- uno\n* dos\n- [x] hecho\n> cita\n```\nraw\n```\n\n\n\nfin"

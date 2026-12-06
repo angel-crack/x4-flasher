@@ -427,6 +427,15 @@ class Ctx:
             self._calls[key] = await self._fetch(app, path)
         return self._calls[key]
 
+    async def post(self, app: str, path: str, body: Any) -> tuple[int, Any]:
+        """One POST through the person's connection (not memoized); (status, body)."""
+        conn = await self.connection(app)
+        if conn is None:
+            raise ConnectorError(f"Conecta {APPS[app]['name']} en Lectores → Conexiones")
+        st = self.request.app.state
+        return await fetch(conn, path, db=st.db, http=st.http, auth0=st.auth0, box=st.box, settings=st.settings,
+                           method="POST", json_body=body)
+
     async def _fetch(self, app: str, path: str) -> Any:
         conn = await self.connection(app)
         if conn is None:

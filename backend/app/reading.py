@@ -1,0 +1,204 @@
+"""Reading sessions from the readers, and today's habits for the hub UI.
+
+The reader uploads finished sessions (POST /api/device/reading-sessions; the
+firmware keeps them on its SD card until they are accepted). Each has an id,
+so a retried upload stores nothing twice. They are kept here and relayed to
+MyLife (POST /v1/reading/sessions, also idempotent), which fills the reading
+habit ("negentropix.reading"); sessions MyLife hasn't taken yet are retried on
+the next upload.
+
+Today's reading (minutes vs the goal, streak) is computed from the sessions
+kept here, so the reader shows it even before MyLife has it. Other habits come
+from MyLife (GET /v1/habits/today) when it answers.
+"""
+
+import logging
+from datetime import date, datetime, time, timedelta
+
+from pydantic import BaseModel, Field
+from pymongo.errors import BulkWriteError
+
+from .connectors import ConnectorError
+from .presets import Ctx, clip
+
+log = logging.getLogger(__name__)
+
+DEFAULT_GOAL = 30
+READING_TEMPLATE = "negentropix.reading"
+RELAY_BATCH = 200
+STREAK_DAYS = 60
+
+
+class SessionIn(BaseModel):
+    id: str = Field(min_length=8, max_length=40, pattern=r"^[A-Za-z0-9_-]+$")
+    doc: str = Field(default="", max_length=64)
+    title: str = Field(default="", max_length=200)
+    author: str = Field(default="", max_length=120)
+    start: int = Field(gt=1_600_000_000, lt=4_000_000_000)
+    end: int = Field(gt=1_600_000_000, lt=4_000_000_000)
+    secs: int = Field(ge=0, le=24 * 3600)
+    pages: int = Field(default=0, ge=0, le=100_000)
+    startBp: int = Field(default=0, ge=0, le=10_000)
+    endBp: int = Field(default=0, ge=0, le=10_000)
+
+
+class SessionsIn(BaseModel):
+    sessions: list[SessionIn] = Field(max_length=100)
+
+
+def _public(s: dict) -> dict:
+    return {k: s[k] for k in ("id", "doc", "title", "author", "start", "end", "secs", "pages", "startBp", "endBp") if k in s}
+
+
+async def store(db, owner: str, device_id: str, sessions: list[SessionIn]) -> int:
+    """Keeps new sessions (ids already seen are skipped). Returns how many were new."""
+    docs = [{**s.model_dump(), "ownerSub": owner, "deviceId": device_id, "relayed": False}
+            for s in sessions if s.end >= s.start]
+    if not docs:
+        return 0
+    try:
+        res = await db.readingSessions.insert_many(docs, ordered=False)
+        return len(res.inserted_ids)
+    except BulkWriteError as exc:
+        dup = sum(1 for e in exc.details.get("writeErrors", []) if e.get("code") == 11000)
+        if dup != len(exc.details.get("writeErrors", [])):
+            raise
+        return exc.details.get("nInserted", 0)
+
+
+async def relay(ctx: Ctx) -> int:
+    """Sends the sessions MyLife hasn't taken yet. Never raises: MyLife may be down or not have the API yet."""
+    db = ctx.request.app.state.db
+    try:
+        if await ctx.connection("mylife") is None:
+            return 0
+        pending = await db.readingSessions.find({"ownerSub": ctx.owner, "relayed": False}).sort("start", 1).to_list(RELAY_BATCH)
+        if not pending:
+            return 0
+        status, _ = await ctx.post("mylife", "/v1/reading/sessions", {"sessions": [_public(s) for s in pending]})
+        if not 200 <= status < 300:
+            log.info("MyLife took no reading sessions (HTTP %s); kept for later", status)
+            return 0
+        await db.readingSessions.update_many({"_id": {"$in": [s["_id"] for s in pending]}}, {"$set": {"relayed": True}})
+        return len(pending)
+    except ConnectorError as exc:
+        log.info("Reading relay to MyLife failed: %s", exc)
+        return 0
+    except Exception:
+        log.exception("Reading relay to MyLife failed")
+        return 0
+
+
+# --- today ------------------------------------------------------------------------------------
+
+def minutes_by_day(sessions: list[dict], tz) -> dict[date, tuple[int, int]]:
+    """{local day: (seconds, pages)}; a session counts on the day it started."""
+    out: dict[date, tuple[int, int]] = {}
+    for s in sessions:
+        d = datetime.fromtimestamp(int(s["start"]), tz).date()
+        secs, pages = out.get(d, (0, 0))
+        out[d] = (secs + int(s.get("secs") or 0), pages + int(s.get("pages") or 0))
+    return out
+
+
+def streak(days: dict[date, tuple[int, int]], today: date, goal: int) -> int:
+    """Days in a row reaching the goal, up to today (or yesterday while today isn't reached yet)."""
+    met = lambda d: days.get(d, (0, 0))[0] >= goal * 60  # noqa: E731
+    d = today if met(today) else today - timedelta(days=1)
+    n = 0
+    while met(d) and n < STREAK_DAYS:
+        n += 1
+        d -= timedelta(days=1)
+    return n
+
+
+async def _mylife_habits(ctx: Ctx) -> list[dict]:
+    """MyLife's habits for today, or [] when it can't say (not connected, older API)."""
+    try:
+        if await ctx.connection("mylife") is None:
+            return []
+        tz = str(ctx.tz)
+        data = await ctx.get("mylife", f"/v1/habits/today?tz={tz}")
+        return [h for h in data if isinstance(h, dict)] if isinstance(data, list) else []
+    except ConnectorError:
+        return []
+    except Exception:
+        log.exception("MyLife habits failed")
+        return []
+
+
+async def reading_today(ctx: Ctx, habits: list[dict] | None = None) -> dict | None:
+    """{minutes, pages, goal, streak, done}, or None when this person never read on a reader."""
+    db = ctx.request.app.state.db
+    if habits is None:
+        habits = await _mylife_habits(ctx)
+    goal = next((int(h.get("target") or DEFAULT_GOAL) for h in habits if h.get("templateId") == READING_TEMPLATE), DEFAULT_GOAL)
+    today = ctx.now.date()
+    lo = datetime.combine(today - timedelta(days=STREAK_DAYS + 1), time(), ctx.tz)
+    sessions = await db.readingSessions.find({"ownerSub": ctx.owner, "start": {"$gte": int(lo.timestamp())}},
+                                             {"start": 1, "secs": 1, "pages": 1}).to_list(5000)
+    if not sessions and not await db.readingSessions.count_documents({"ownerSub": ctx.owner}, limit=1):
+        if not any(h.get("templateId") == READING_TEMPLATE for h in habits):
+            return None
+    days = minutes_by_day(sessions, ctx.tz)
+    secs, pages = days.get(today, (0, 0))
+    minutes = secs // 60
+    return {"minutes": minutes, "pages": pages, "goal": goal, "streak": streak(days, today, goal), "done": minutes >= goal}
+
+
+def _fmt(v: float) -> str:
+    return str(int(v)) if float(v).is_integer() else f"{v:.1f}"
+
+
+def habit_rows(reading: dict | None, habits: list[dict]) -> list[dict]:
+    """Today's habits, the reading one first and from the reader's own data:
+    [{name, value, target, unit, done, pct, streak}]."""
+    rows = []
+    if reading is not None:
+        mine = next((h for h in habits if h.get("templateId") == READING_TEMPLATE), None)
+        rows.append({"name": (mine or {}).get("name") or f"Leer {reading['goal']} min", "value": reading["minutes"],
+                     "target": reading["goal"], "unit": "min", "done": reading["done"], "streak": reading["streak"],
+                     "pct": min(100, round(100 * reading["minutes"] / reading["goal"])) if reading["goal"] else 0})
+    for h in habits:
+        if h.get("templateId") == READING_TEMPLATE:
+            continue
+        target = float(h.get("target") or 1)
+        value = float(h.get("value") or 0)
+        quit_ = h.get("direction") == "quit"
+        done = bool(h.get("done"))
+        rows.append({"name": clip(h.get("name") or "Hábito", 40), "value": value, "target": target, "unit": h.get("unit") or "",
+                     "done": done, "streak": int(h.get("streak") or 0), "boolean": h.get("kind") == "boolean",
+                     "pct": 100 if done else (0 if quit_ or target <= 0 else min(100, round(100 * value / target)))})
+    return rows
+
+
+def habit_blocks(rows: list[dict]) -> list[dict]:
+    """Progress blocks for the Vida tab."""
+    out = []
+    for r in rows:
+        if r.get("boolean"):
+            sub = "hecho" if r["done"] else "pendiente"
+        else:
+            sub = f"{_fmt(r['value'])} de {_fmt(r['target'])} {r['unit']}".rstrip()
+        if r.get("streak", 0) > 1:
+            sub += f" · racha {r['streak']} días"
+        out.append({"t": "progress", "label": clip(r["name"], 40), "pct": r["pct"], "sub": sub})
+    return out
+
+
+def habit_lines(rows: list[dict]) -> list[str]:
+    """Lines for the sleep picture: `name  value` (value flush right)."""
+    lines = []
+    for r in rows[:6]:
+        if r.get("boolean"):
+            value = "✓" if r["done"] else "—"
+        else:
+            value = f"{_fmt(r['value'])}/{_fmt(r['target'])} {r['unit']}".rstrip() + (" ✓" if r["done"] else "")
+        lines.append(f"{clip(r['name'], 26)}  {value}")
+    return lines
+
+
+async def today_rows(ctx: Ctx) -> list[dict]:
+    habits = await _mylife_habits(ctx)
+    return habit_rows(await reading_today(ctx, habits), habits)
+

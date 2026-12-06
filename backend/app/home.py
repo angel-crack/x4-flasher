@@ -9,6 +9,7 @@ reader can cache it on the SD card and draw the tabs offline:
      "criticalTickets": 1 | null, "openTickets": 4 | null,
      "budgetPct": 62 | null, "spent": "$1.234.567" | null,
      "pending": [{"title": "...", "tag": "RU"}],
+     "reading": {"minutes": 18, "pages": 12, "goal": 30, "streak": 3, "done": false} | null,
      "screens": [{"app": "negentropix", "title": "...", "lines": ["..."]}]}
 
 A value is null when its app isn't connected or didn't answer. `budgetPct` is
@@ -28,6 +29,7 @@ from fastapi import Request
 from .config import Settings
 from .connectors import ConnectorError
 from .feed import build_feed
+from .reading import reading_today
 from .presets import (
     STATUS_ORDER, Ctx, _currency, _list, _since, _tenant_codes, clip, events_on, is_spending, money, parse_dt,
     period_bounds, preset_screen, tx_date,
@@ -181,6 +183,7 @@ async def build_home(request: Request, device: dict, settings: Settings, now_utc
         "ts": int(now_utc.timestamp()),
         "updatedAt": now.strftime("%H:%M"),
         **await summary(ctx),
+        "reading": await reading_today(ctx),  # not cached: it moves as soon as a session comes in
         "screens": [_tab_screen(s) for s in screens],
     }
 

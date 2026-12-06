@@ -38,3 +38,7 @@ async def ensure_indexes(db: AsyncDatabase) -> None:
     await db.sources.create_index([("ownerSub", ASCENDING), ("name", ASCENDING)], name="owner_name")
     # Ready-made screens, cached a few minutes (Mongo drops them once stale).
     await db.presetCache.create_index([("expiresAt", ASCENDING)], expireAfterSeconds=0, name="ttl")
+    # Reading sessions from readers: one per (person, session id), so uploads can be retried.
+    await db.readingSessions.create_index([("ownerSub", ASCENDING), ("id", ASCENDING)], unique=True, name="owner_id_unique")
+    await db.readingSessions.create_index([("ownerSub", ASCENDING), ("start", ASCENDING)], name="owner_start")
+    await db.readingSessions.create_index([("ownerSub", ASCENDING), ("relayed", ASCENDING)], name="owner_relayed")

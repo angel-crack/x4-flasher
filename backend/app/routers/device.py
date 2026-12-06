@@ -11,6 +11,8 @@ from ..config import Settings, get_settings
 from ..feed import build_feed, sleep_on
 from ..connectors import ConnectorError
 from ..home import build_home
+from ..presets import Ctx
+from ..reading import SessionsIn, relay, store
 from ..tabs import TABS, NotFound, build_item, build_tab
 from ..sleep import FORMAT, sleep_picture, sleep_settings
 from ..security import hash_token, new_code, new_token
@@ -161,6 +163,20 @@ async def ticket(
     device: Annotated[dict, Depends(current_device)],
 ) -> dict:
     return await item("ticket", item_id, request, settings, device)
+
+
+@router.post("/reading-sessions")
+async def reading_sessions(
+    body: SessionsIn,
+    request: Request,
+    settings: Annotated[Settings, Depends(get_settings)],
+    device: Annotated[dict, Depends(current_device)],
+) -> dict:
+    """Finished reading sessions from the reader (retries are harmless: ids are unique).
+    They are relayed to MyLife right away when possible, else on a later upload."""
+    stored = await store(request.app.state.db, device["ownerSub"], device["_id"], body.sessions)
+    relayed = await relay(Ctx(request, device["ownerSub"], datetime.now(UTC)))
+    return {"received": len(body.sessions), "stored": stored, "relayed": relayed}
 
 
 @router.get("/sleep-image")
