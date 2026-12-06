@@ -24,6 +24,9 @@ class Settings(BaseSettings):
     auth0_domain: str = ""
     auth0_issuer: str = ""  # defaults to https://<auth0_domain>/
     auth0_audience: str = "https://eink.negentropix.app"
+    # Other APIs of the same tenant whose tokens may read the reading summary
+    # (GET /api/reading/summary), comma-separated: the Negentropix iPhone app.
+    auth0_reading_audiences: str = "https://api.negentropix.app"
     # Public id of the "eink Web" SPA app; served to the browser by /api/config.
     auth0_client_id: str = ""
     # Custom claim added by the tenant's `add-email-claim` Action.

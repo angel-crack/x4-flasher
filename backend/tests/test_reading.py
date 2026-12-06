@@ -110,3 +110,20 @@ def test_upload_store_relay_and_today(client, world):
     vida = client.get("/api/device/tab/vida", headers=auth).json()
     assert vida["sections"][0]["id"] == "habits"
     assert vida["sections"][0]["blocks"][0] == {"t": "progress", "label": "Leer 30 min", "pct": 100, "sub": "32 de 30 min"}
+
+
+@needs_mongo
+def test_reading_summary_for_other_apps(client):
+    from tests.test_api import ME, OTHER, pair
+
+    _, token = pair(client)
+    now = int(datetime.now(BOG).timestamp())
+    s = {"id": "bbbbbbbb00000001", "doc": "d" * 32, "title": "Odisea", "author": "Homero", "start": now - 2000, "end": now - 100,
+         "secs": 25 * 60, "pages": 12, "startBp": 100, "endBp": 4250}
+    client.post("/api/device/reading-sessions", json={"sessions": [s]}, headers={"Authorization": f"Bearer {token}"})
+    r = client.get("/api/reading/summary?days=7", headers=ME).json()
+    assert r["today"]["minutes"] == 25 and r["today"]["goal"] == 30 and not r["today"]["done"]
+    assert len(r["days"]) == 7 and r["days"][-1]["minutes"] == 25
+    assert r["recent"] == [{"title": "Odisea", "author": "Homero", "start": s["start"], "end": s["end"], "minutes": 25, "pages": 12, "endPct": 42}]
+    assert client.get("/api/reading/summary", headers=OTHER).json()["recent"] == []
+    assert client.get("/api/reading/summary?days=0", headers=ME).status_code == 422

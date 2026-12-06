@@ -35,14 +35,14 @@ class TokenVerifier:
         self._settings = settings
         self._jwks = jwt.PyJWKClient(f"https://{settings.auth0_domain}/.well-known/jwks.json", cache_keys=True, lifespan=3600)
 
-    def verify(self, token: str) -> Principal:
+    def verify(self, token: str, audiences: list[str] | None = None) -> Principal:
         try:
             key = self._jwks.get_signing_key_from_jwt(token).key
             claims = jwt.decode(
                 token,
                 key,
                 algorithms=["RS256"],
-                audience=self._settings.auth0_audience,
+                audience=audiences or self._settings.auth0_audience,
                 issuer=self._settings.auth0_issuer,
                 leeway=30,
                 options={"require": ["exp", "iat", "sub", "aud", "iss"]},
@@ -59,6 +59,22 @@ async def get_principal(
     authorization: Annotated[str | None, Header()] = None,
     x_dev_user: Annotated[str | None, Header()] = None,
 ) -> Principal:
+    return await _principal(request, settings, authorization, x_dev_user, None)
+
+
+async def get_reading_principal(
+    request: Request,
+    settings: Annotated[Settings, Depends(get_settings)],
+    authorization: Annotated[str | None, Header()] = None,
+    x_dev_user: Annotated[str | None, Header()] = None,
+) -> Principal:
+    """Like get_principal, also taking tokens issued for AUTH0_READING_AUDIENCES."""
+    extra = [a.strip() for a in settings.auth0_reading_audiences.split(",") if a.strip()]
+    return await _principal(request, settings, authorization, x_dev_user, [settings.auth0_audience, *extra])
+
+
+async def _principal(request: Request, settings: Settings, authorization: str | None, x_dev_user: str | None,
+                     audiences: list[str] | None) -> Principal:
     if settings.auth_mode == "dev":
         # Development only (config refuses this mode in production).
         email = (x_dev_user or settings.dev_user_email).strip().lower()
@@ -70,7 +86,7 @@ async def get_principal(
             raise _unauthorized("Missing bearer token")
         verifier: TokenVerifier = request.app.state.verifier
         # PyJWKClient fetches keys over HTTP synchronously: keep it off the event loop.
-        principal = await run_in_threadpool(verifier.verify, authorization.split(" ", 1)[1].strip())
+        principal = await run_in_threadpool(verifier.verify, authorization.split(" ", 1)[1].strip(), audiences)
 
     check_allowed(principal, settings)
     return principal
@@ -95,3 +111,4 @@ def check_allowed(principal: Principal, settings: Settings) -> None:
 
 
 CurrentPrincipal = Annotated[Principal, Depends(get_principal)]
+ReadingPrincipal = Annotated[Principal, Depends(get_reading_principal)]
