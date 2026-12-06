@@ -86,10 +86,13 @@ def test_upload_store_relay_and_today(client, world):
           "start": now - 1500, "end": now - 100, "secs": 20 * 60, "pages": 14, "startBp": 100, "endBp": 900}
     assert client.post("/api/device/reading-sessions", json={"sessions": [s1]}).status_code == 401
     r = client.post("/api/device/reading-sessions", json={"sessions": [s1]}, headers=auth).json()
-    assert r == {"received": 1, "stored": 1, "relayed": 0}  # MyLife not connected yet
+    assert r == {"received": 1, "stored": 1, "skipped": 0, "relayed": 0}  # MyLife not connected yet
     r = client.post("/api/device/reading-sessions", json={"sessions": [s1, {**s1, "id": "aaaaaaaa00000002", "secs": 600}]}, headers=auth).json()
     assert r["stored"] == 1  # the first one again: kept once
-    assert client.post("/api/device/reading-sessions", json={"sessions": [{**s1, "id": "x"}]}, headers=auth).status_code == 422
+    # An invalid session is skipped, not the batch (the reader drops it once answered).
+    r = client.post("/api/device/reading-sessions", json={"sessions": [{**s1, "id": "x"}]}, headers=auth)
+    assert r.status_code == 200 and r.json()["skipped"] == 1 and r.json()["stored"] == 0
+    assert client.post("/api/device/reading-sessions", content=b"nope", headers=auth).status_code == 400
 
     home = client.get("/api/device/home", headers=auth).json()
     assert home["reading"] == {"minutes": 30, "pages": 28, "goal": 30, "streak": 1, "done": True}
@@ -127,3 +130,39 @@ def test_reading_summary_for_other_apps(client):
     assert r["recent"] == [{"title": "Odisea", "author": "Homero", "start": s["start"], "end": s["end"], "minutes": 25, "pages": 12, "endPct": 42}]
     assert client.get("/api/reading/summary", headers=OTHER).json()["recent"] == []
     assert client.get("/api/reading/summary?days=0", headers=ME).status_code == 422
+
+
+def test_parse_upload_is_lenient():
+    import json as _json
+
+    from app.reading import parse_upload
+    good = {"id": "abcdef0123456789", "start": 1_765_000_000, "end": 1_765_000_900, "secs": 840, "title": "Libro"}
+    body = _json.dumps({"sessions": [good, {**good, "id": "x"}, "nope", {**good, "id": "abcdef0123456780", "title": "é" * 300}]}).encode()
+    sessions, skipped = parse_upload(body)
+    assert [s.id for s in sessions] == ["abcdef0123456789", "abcdef0123456780"] and skipped == 2
+    assert len(sessions[1].title) == 200
+    # A title cut inside a UTF-8 sequence by an older reader: kept, with U+FFFD.
+    raw = b'{"sessions":[{"id":"abcdef0123456781","start":1765000000,"end":1765000900,"secs":840,"title":"Caf\xc3"}]}'
+    sessions, skipped = parse_upload(raw)
+    assert skipped == 0 and sessions[0].title == "Caf�"
+    for bad in (b"not json", b"[]", b'{"sessions": 3}'):
+        try:
+            parse_upload(bad)
+            raise AssertionError(bad)
+        except ValueError:
+            pass
+
+
+def test_bogota_day_boundary_and_streak():
+    from datetime import date, datetime
+    from zoneinfo import ZoneInfo
+
+    from app.reading import minutes_by_day, streak
+    bog = ZoneInfo("America/Bogota")
+    late = int(datetime(2026, 12, 4, 23, 30, tzinfo=bog).timestamp())  # 04:30 UTC on the 5th
+    early = int(datetime(2026, 12, 5, 0, 10, tzinfo=bog).timestamp())
+    days = minutes_by_day([{"start": late, "secs": 1800}, {"start": early, "secs": 600}], bog)
+    assert days == {date(2026, 12, 4): (1800, 0), date(2026, 12, 5): (600, 0)}
+    # Today (the 5th) not reached yet: the streak still counts yesterday.
+    assert streak(days, date(2026, 12, 5), 30) == 1
+    assert streak(days, date(2026, 12, 6), 30) == 0

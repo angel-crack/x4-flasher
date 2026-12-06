@@ -1,5 +1,6 @@
 """Endpoints the reader itself calls (no Auth0: pairing secret, then device token)."""
 
+import logging
 import secrets
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
@@ -12,10 +13,12 @@ from ..feed import build_feed, sleep_on
 from ..connectors import ConnectorError
 from ..home import build_home
 from ..presets import Ctx
-from ..reading import SessionsIn, relay, store
+from ..reading import parse_upload, relay, store
 from ..tabs import TABS, NotFound, build_item, build_tab
 from ..sleep import FORMAT, sleep_picture, sleep_settings
 from ..security import hash_token, new_code, new_token
+
+log = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/device", tags=["device"])
 
@@ -167,16 +170,22 @@ async def ticket(
 
 @router.post("/reading-sessions")
 async def reading_sessions(
-    body: SessionsIn,
     request: Request,
     settings: Annotated[Settings, Depends(get_settings)],
     device: Annotated[dict, Depends(current_device)],
 ) -> dict:
     """Finished reading sessions from the reader (retries are harmless: ids are unique).
-    They are relayed to MyLife right away when possible, else on a later upload."""
-    stored = await store(request.app.state.db, device["ownerSub"], device["_id"], body.sessions)
+    They are relayed to MyLife right away when possible, else on a later upload. Sessions
+    that don't validate are skipped, not refused with the batch (see parse_upload)."""
+    try:
+        sessions, skipped = parse_upload(await request.body())
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from None
+    if skipped:
+        log.info("Reading upload: skipped %d invalid session(s)", skipped)
+    stored = await store(request.app.state.db, device["ownerSub"], device["_id"], sessions)
     relayed = await relay(Ctx(request, device["ownerSub"], datetime.now(UTC)))
-    return {"received": len(body.sessions), "stored": stored, "relayed": relayed}
+    return {"received": len(sessions) + skipped, "stored": stored, "skipped": skipped, "relayed": relayed}
 
 
 @router.get("/sleep-image")

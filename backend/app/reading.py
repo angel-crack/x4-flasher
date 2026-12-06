@@ -12,10 +12,11 @@ kept here, so the reader shows it even before MyLife has it. Other habits come
 from MyLife (GET /v1/habits/today) when it answers.
 """
 
+import json
 import logging
 from datetime import date, datetime, time, timedelta
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 from pymongo.errors import BulkWriteError
 
 from .connectors import ConnectorError
@@ -44,6 +45,33 @@ class SessionIn(BaseModel):
 
 class SessionsIn(BaseModel):
     sessions: list[SessionIn] = Field(max_length=100)
+
+
+MAX_UPLOAD = 100
+
+
+def parse_upload(raw: bytes) -> tuple[list[SessionIn], int]:
+    """The reader's upload, leniently: bytes that aren't UTF-8 become U+FFFD, long text is
+    cut, and a session that still doesn't validate is skipped rather than refusing the
+    whole batch (the reader drops a batch once answered, so one bad session must not keep
+    the rest on its SD card forever). Returns (sessions, skipped); ValueError when the
+    body isn't {"sessions": [...]} at all."""
+    try:
+        data = json.loads(raw.decode("utf-8", errors="replace"))
+    except ValueError as exc:
+        raise ValueError("Not JSON") from exc
+    items = data.get("sessions") if isinstance(data, dict) else None
+    if not isinstance(items, list):
+        raise ValueError("Expected {\"sessions\": [...]}")
+    out, skipped = [], 0
+    for item in items[:MAX_UPLOAD]:
+        if isinstance(item, dict):
+            item = {**item, **{k: item[k][:n] for k, n in (("title", 200), ("author", 120)) if isinstance(item.get(k), str)}}
+        try:
+            out.append(SessionIn.model_validate(item))
+        except ValidationError:
+            skipped += 1
+    return out, skipped + max(0, len(items) - MAX_UPLOAD)
 
 
 def _public(s: dict) -> dict:
@@ -76,6 +104,11 @@ async def relay(ctx: Ctx) -> int:
         if not pending:
             return 0
         status, _ = await ctx.post("mylife", "/v1/reading/sessions", {"sessions": [_public(s) for s in pending]})
+        if status in (400, 413, 422):
+            # Refused for good: retrying the same batch would block every later session.
+            log.warning("MyLife refused %d reading sessions (HTTP %s); not sent again", len(pending), status)
+            await db.readingSessions.update_many({"_id": {"$in": [s["_id"] for s in pending]}}, {"$set": {"relayed": "refused"}})
+            return 0
         if not 200 <= status < 300:
             log.info("MyLife took no reading sessions (HTTP %s); kept for later", status)
             return 0
