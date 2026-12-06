@@ -1,6 +1,20 @@
 {
   "builds": [
     {
+      "file": "crosspoint-2.0.0-hub-219edd8.bin",
+      "size": 5468896,
+      "chip": "ESP32-S3",
+      "sha256": "373aec7e798328188b911b11b1465169187df478e25e80f6ee934d34c4d09db2",
+      "md5": "1ae0da08b639ccdea55d56af42da9632",
+      "version": "2.0.0-eink hub (219edd8)",
+      "project": "arduino-lib-builder",
+      "built": "Jul 20 2026 10:51:03",
+      "name": "CrossPoint 2.0.0 + Hub UI (fase 3.1 \u00b7 h\u00e1bitos)",
+      "committed": "2026-12-05T19:33:26-05:00",
+      "notes": "Fase 3 pulida: la cola de sesiones de lectura ya no se puede atascar (t\u00edtulos con acentos cortados a mitad de car\u00e1cter, l\u00edneas da\u00f1adas en la SD o un lote rechazado ya no hacen que el lector intente subir y encienda el Wi-Fi una y otra vez). Sesiones con el reloj sin poner no se guardan. Todo lo dem\u00e1s igual que la fase 3 (h\u00e1bitos de lectura, Trabajo y Vida nativos). C\u00f3digo: rama hub-ui, commit 219edd8.",
+      "date": "2026-12-05 19:33"
+    },
+    {
       "file": "crosspoint-2.0.0-hub-be63a5e.bin",
       "size": 5467072,
       "chip": "ESP32-S3",
