@@ -1,6 +1,20 @@
 {
   "builds": [
     {
+      "file": "crosspoint-2.0.0-hub-be63a5e.bin",
+      "size": 5467072,
+      "chip": "ESP32-S3",
+      "sha256": "1972eeeb0864c2a6500e9eba4fca32bacd754d648894f6b9821c1c8e07032049",
+      "md5": "aaf6da9ff9827a37ede8d96c36877b56",
+      "version": "2.0.0-eink hub (be63a5e)",
+      "project": "arduino-lib-builder",
+      "built": "Jul 20 2026 10:51:03",
+      "name": "CrossPoint 2.0.0 + Hub UI (fase 3 \u00b7 h\u00e1bitos)",
+      "committed": "2026-12-05T19:06:27-05:00",
+      "notes": "H\u00e1bitos de lectura: el lector cuenta el tiempo que lees (solo entre vueltas de p\u00e1gina de 2 s a 30 min; sesiones de menos de 1 min no cuentan) y las p\u00e1ginas, las guarda en la SD y las sube a eink.negentropix.app, que las pasa a MyLife. Hoy muestra lo le\u00eddo hoy contra tu meta y la racha; Vida y la pantalla de reposo muestran los h\u00e1bitos de hoy. Incluye la fase 2 (Trabajo y Vida nativos). C\u00f3digo: rama hub-ui, commit be63a5e.",
+      "date": "2026-12-05 19:06"
+    },
+    {
       "file": "crosspoint-2.0.0-hub-78aa064.bin",
       "size": 5446544,
       "chip": "ESP32-S3",
