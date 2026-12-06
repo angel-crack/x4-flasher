@@ -1,6 +1,20 @@
 {
   "builds": [
     {
+      "file": "crosspoint-2.0.0-hub-0d721bb.bin",
+      "size": 5469072,
+      "chip": "ESP32-S3",
+      "sha256": "0cc77e19f57521c8e4f98bc757d55c7538bf777ff8e1bc04c6503c428fc69dc6",
+      "md5": "97a081c359c094e62187b5949823fd18",
+      "version": "2.0.0-eink hub (0d721bb)",
+      "project": "arduino-lib-builder",
+      "built": "Jul 20 2026 10:51:03",
+      "name": "CrossPoint 2.0.0 + Hub UI (fase 3.2 \u00b7 h\u00e1bitos)",
+      "committed": "2026-12-05T19:43:30-05:00",
+      "notes": "Fase 3 pulida: Hoy ya no se redibuja cada medio segundo cuando la portada de un libro no se encuentra (gastaba bater\u00eda con Hoy abierto), y la cola de sesiones de lectura ya no se puede atascar (t\u00edtulos con acentos, l\u00edneas da\u00f1adas en la SD, lotes rechazados). Sesiones con el reloj sin poner no se guardan. Lo dem\u00e1s igual que la fase 3. C\u00f3digo: rama hub-ui, commit 0d721bb.",
+      "date": "2026-12-05 19:43"
+    },
+    {
       "file": "crosspoint-2.0.0-hub-219edd8.bin",
       "size": 5468896,
       "chip": "ESP32-S3",
