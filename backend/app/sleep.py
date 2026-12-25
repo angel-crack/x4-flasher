@@ -138,9 +138,10 @@ def from_bits(bits: bytes) -> Image.Image:
     return Image.frombytes("1", (WIDTH, HEIGHT), bytes(b ^ 0xFF for b in bits))
 
 
-def png_url(img: Image.Image) -> str:
+def png_url(img: Image.Image, shrink: int = 1) -> str:
+    """The exact 1-bit picture as a data URL; `shrink` > 1 makes a grey thumbnail instead."""
     buf = io.BytesIO()
-    img.convert("1", dither=Image.Dither.NONE).save(buf, "PNG")
+    (img.convert("1", dither=Image.Dither.NONE) if shrink == 1 else img.convert("L").reduce(shrink)).save(buf, "PNG")
     return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
 
 

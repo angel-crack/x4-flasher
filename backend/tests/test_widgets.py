@@ -70,7 +70,7 @@ def test_design_through_the_api(client):  # noqa: F811
     device, token = pair(client)
     url, auth = f"/api/devices/{device['id']}", {"Authorization": f"Bearer {token}"}
     start = client.get(f"{url}/sleep-design", headers=ME).json()
-    assert start["on"] is False and start["widgets"] == [] and start["grid"] == {"cols": 24, "rows": 38, "cell": 20}
+    assert start["on"] is False and start["designs"] == [] and start["grid"] == {"cols": 24, "rows": 38, "cell": 20}
     assert {c["type"]: c["missing"] for c in start["catalog"]}["agenda"] == "Negentropix"
 
     ws = [widgets._w("n1", "text", "list", 2, 3, 10, 5, body="Hola mundo", frame="dark"), widgets._w("d1", "date", "month", 12, 10, 12, 10)]
@@ -95,10 +95,54 @@ def test_design_through_the_api(client):  # noqa: F811
     assert client.get("/api/device/sleep-image?battery=42", headers={**auth, "If-None-Match": r.headers["ETag"]}).status_code == 304
     assert _png_bits(client.get(f"{url}/sleep-shown", headers=ME).json()["png"])[:766 * 60] == r.content[:766 * 60]
 
-    # Saving the other sleep settings keeps the design; turning it off keeps it for later.
+    # A design saved on the reader before there was a library joins it, once.
+    first = client.get(f"{url}/sleep-design", headers=ME).json()
+    assert [d["widgets"] for d in first["designs"]] == [ws] and first["designId"] == first["designs"][0]["id"] and first["on"]
+    assert client.get("/api/designs", headers=ME).json() == first["designs"]
+    assert client.get("/api/designs", headers=OTHER).json() == []
+
+    # Saving the other sleep settings keeps the design.
     client.patch(url, json={"settings": {"sleep": {"enabled": True, "refreshMinutes": 5}}}, headers=ME)
-    assert client.get(f"{url}/sleep-design", headers=ME).json()["widgets"] == ws
-    client.patch(url, json={"settings": {"sleep": {**sl, "layout": {"on": False, "widgets": ws}}}}, headers=ME)
-    assert client.get("/api/device/sleep-image", headers=auth).status_code == 204
-    assert client.get(f"{url}/sleep-design", headers=ME).json() | {"catalog": 0, "templates": 0, "grid": 0} == {
-        "on": False, "widgets": ws, "catalog": 0, "templates": 0, "grid": 0}
+    assert client.get(f"{url}/sleep-design", headers=ME).json()["designId"] == first["designId"]
+
+
+@pytest.mark.skipif(not os.environ.get("TEST_MONGO_URI"), reason="set TEST_MONGO_URI")
+def test_library(client):  # noqa: F811
+    device, token = pair(client)
+    url, auth = f"/api/devices/{device['id']}", {"Authorization": f"Bearer {token}"}
+    a = client.post("/api/designs", json={"name": "  Día  de trabajo ", "category": "Trabajo", "widgets": [widgets._w("n", "text", "list", 0, 0, 12, 5, body="A")]}, headers=ME)
+    assert a.status_code == 201 and a.json()["name"] == "Día de trabajo", a.text
+    a = a.json()
+    b = client.post("/api/designs", json={"name": "Descanso", "widgets": [widgets._w("n", "text", "list", 0, 0, 12, 5, body="B")]}, headers=ME).json()
+    assert [d["name"] for d in client.get("/api/designs", headers=ME).json()] == ["Descanso", "Día de trabajo"]
+    assert client.post("/api/designs", json={"name": " ", "widgets": b["widgets"]}, headers=ME).status_code == 422
+    assert client.post("/api/designs", json={"name": "x", "widgets": []}, headers=ME).status_code == 422
+
+    pics = client.post(f"{url}/sleep-gallery", headers=ME).json()
+    assert set(pics["designs"]) == {a["id"], b["id"]} and set(pics["templates"]) == {t["name"] for t in widgets.TEMPLATES}
+    assert client.post(f"{url}/sleep-gallery", headers=OTHER).status_code == 404
+
+    # One click puts it on the reader; the other person's designs are out of reach.
+    pic = lambda: client.get("/api/device/sleep-image", headers=auth)  # noqa: E731
+    assert pic().status_code == 204
+    assert client.post(f"{url}/sleep-use", json={"designId": a["id"]}, headers=ME).json()["settings"]["sleep"]["layout"]["designId"] == a["id"]
+    one = pic().headers["ETag"]
+    client.post(f"{url}/sleep-use", json={"designId": b["id"]}, headers=ME)
+    two = pic().headers["ETag"]
+    assert one != two
+    assert client.post(f"{url}/sleep-use", json={"designId": "dsg_nope"}, headers=ME).status_code == 404
+    assert client.patch(f"/api/designs/{a['id']}", json={"name": "x"}, headers=OTHER).status_code == 404
+
+    # Editing the one in use reaches the reader; renaming or editing another doesn't touch it.
+    client.patch(f"/api/designs/{a['id']}", json={"widgets": b["widgets"], "category": ""}, headers=ME)
+    r = client.patch(f"/api/designs/{b['id']}", json={"name": "Finde", "category": "Casa"}, headers=ME).json()
+    assert (r["name"], r["category"], r["widgets"]) == ("Finde", "Casa", b["widgets"]) and pic().headers["ETag"] == two
+    client.patch(f"/api/designs/{b['id']}", json={"widgets": [widgets._w("n", "text", "list", 0, 0, 12, 5, body="C")]}, headers=ME)
+    assert pic().headers["ETag"] not in (one, two)
+
+    # In use: it can't be deleted. Back to automatic: it can, and it stays deleted.
+    assert client.delete(f"/api/designs/{b['id']}", headers=ME).status_code == 409
+    client.post(f"{url}/sleep-use", json={"designId": None}, headers=ME)
+    assert pic().status_code == 204
+    assert client.delete(f"/api/designs/{b['id']}", headers=ME).status_code == 204
+    assert [d["id"] for d in client.get("/api/designs", headers=ME).json()] == [a["id"]]

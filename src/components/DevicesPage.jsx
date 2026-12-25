@@ -12,6 +12,7 @@ import Section from './Section.jsx';
 import { useApi, useAuth } from '../auth.jsx';
 import SleepMirror from './SleepMirror.jsx';
 import SleepDesigner from './SleepDesigner.jsx';
+import SleepGallery from './SleepGallery.jsx';
 import { useDialog } from './useDialog.jsx';
 import { Connections, Sources } from './ConnectionsSections.jsx';
 
@@ -185,7 +186,7 @@ export default function DevicesPage() {
                 <Button icon={<Eye20Regular />} onClick={async () => setPreview({ device: d, feed: await api(`devices/${d.id}/feed`), page: 0 })}>Vista previa</Button>
                 <Button appearance="subtle" icon={<Delete20Regular />} onClick={() => remove(d)}>Olvidar</Button>
               </div>
-              <SleepMirror device={d} onDesign={() => setDesigning(d)} />
+              <SleepMirror device={d} onDesign={() => setDesigning({ device: d })} onGallery={() => setDesigning({ device: d, gallery: true })} />
             </Card>
           ))}
         {devices?.length > 0 && !devices.some((d) => d.model === 'simulado') && (
@@ -201,7 +202,15 @@ export default function DevicesPage() {
 
       {pairOpen && <PairDialog onClose={(changed) => { setPairOpen(false); if (changed) load(); }} />}
       {editing && <ScreensDialog device={editing} types={types} sources={sources} presets={presets} onClose={(changed) => { setEditing(null); if (changed) load(); }} />}
-      {designing && <SleepDesigner device={designing} sources={sources} onClose={(changed) => { setDesigning(null); if (changed) load(); }} />}
+      {designing?.gallery && (
+        <SleepGallery device={designing.device} onChanged={load} onClose={() => setDesigning(null)}
+          onEdit={(start) => setDesigning({ device: designing.device, start })} />
+      )}
+      {designing && !designing.gallery && (
+        <SleepDesigner device={designing.device} start={designing.start} sources={sources}
+          onGallery={() => setDesigning({ device: designing.device, gallery: true })}
+          onClose={(changed) => { setDesigning(null); if (changed) load(); }} />
+      )}
       {preview && <PreviewDialog preview={preview} setPreview={setPreview} />}
       {dialog}
     </div>
@@ -370,7 +379,7 @@ function ScreensDialog({ device, types, sources, presets, onClose }) {
 
   const save = async () => {
     try {
-      await api(`devices/${device.id}`, { method: 'PATCH', body: { name, settings: { refreshMinutes: refresh, screens, sleep } } });
+      await api(`devices/${device.id}`, { method: 'PATCH', body: { name, settings: { refreshMinutes: refresh, screens, sleep: { enabled: sleep.enabled, refreshMinutes: sleep.refreshMinutes } } } });
       onClose(true);
     } catch (e) {
       setError(e.message);

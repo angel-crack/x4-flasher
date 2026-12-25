@@ -16,6 +16,7 @@ from ..feed import SCREEN_TYPES, build_feed, sleep_on
 from ..presets import PRESETS, clean_options
 from ..sleep import DEFAULT_REFRESH_MINUTES, MAX_BLOCKS, REFRESH_CHOICES, from_bits, png_url, reader_footer, sleep_picture
 from ..security import normalize_code
+from .designs import all_designs, owned_design, public as public_design
 from .device import issue_device_token
 
 router = APIRouter(prefix="/api/devices", tags=["devices"])
@@ -105,6 +106,7 @@ class Screen(BaseModel):
 class SleepLayout(BaseModel):
     """The person's own design of the sleep screen; kept while `on` is false."""
     on: bool = True
+    designId: str | None = Field(default=None, max_length=40)  # see designs.py
     widgets: list[designer.Widget] = Field(default_factory=list, max_length=designer.MAX_WIDGETS)
 
 
@@ -211,12 +213,48 @@ def _now(d: dict, settings: Settings) -> datetime:
 @router.get("/{device_id}/sleep-design")
 async def sleep_design(device_id: str, request: Request, principal: CurrentPrincipal,
                        settings: Annotated[Settings, Depends(get_settings)]) -> dict:
-    """All the designer needs to start: the saved design, the widgets there are, and ready-made designs."""
+    """All the designer needs to start: the saved designs, the one in use, the widgets there are and the templates."""
     d = await owned(request, principal, device_id)
+    designs = await all_designs(request, principal.sub)
+    d = await owned(request, principal, device_id)  # again: joining the library may have named its design
     layout = ((d.get("settings") or {}).get("sleep") or {}).get("layout") or {}
-    return {"on": bool(layout.get("on")), "widgets": layout.get("widgets") or [], "templates": designer.TEMPLATES,
-            "grid": {"cols": designer.COLS, "rows": designer.ROWS, "cell": designer.CELL},
+    return {"on": bool(layout.get("on")), "designId": layout.get("designId"), "designs": [public_design(x) for x in designs],
+            "templates": designer.TEMPLATES, "grid": {"cols": designer.COLS, "rows": designer.ROWS, "cell": designer.CELL},
             "catalog": await designer.catalog(request, principal.sub, _now(d, settings))}
+
+
+@router.post("/{device_id}/sleep-gallery")
+async def sleep_gallery(device_id: str, request: Request, principal: CurrentPrincipal,
+                        settings: Annotated[Settings, Depends(get_settings)]) -> dict:
+    """Every saved design and template drawn with today's data: {"designs": {id: PNG}, "templates": {name: PNG}}."""
+    d = await owned(request, principal, device_id)
+    designs = await all_designs(request, principal.sub)
+    data = await designer.load(request, principal.sub, [w for x in designs + designer.TEMPLATES for w in x["widgets"]], _now(d, settings))
+
+    def small(ws: list[dict]) -> str:
+        return png_url(designer.compose(ws, data), 2)
+
+    return {"designs": {x["_id"]: small(x["widgets"]) for x in designs}, "templates": {t["name"]: small(t["widgets"]) for t in designer.TEMPLATES}}
+
+
+class UseIn(BaseModel):
+    """The design to show, or none for the automatic screen."""
+    designId: str | None = Field(default=None, max_length=40)
+
+
+@router.post("/{device_id}/sleep-use")
+async def sleep_use(device_id: str, body: UseIn, request: Request, principal: CurrentPrincipal) -> dict:
+    """Puts a saved design on the reader (its next wake shows it) and turns the sleep screen on."""
+    d = await owned(request, principal, device_id)
+    sleep = {"refreshMinutes": DEFAULT_REFRESH_MINUTES, "enabled": False, **((d.get("settings") or {}).get("sleep") or {})}
+    if body.designId:
+        design = await owned_design(request, principal.sub, body.designId)
+        sleep |= {"enabled": True, "layout": {"on": True, "designId": design["_id"], "widgets": design["widgets"]}}
+    elif sleep.get("layout"):
+        sleep["layout"] = {**sleep["layout"], "on": False}
+    d["settings"] = {**(d.get("settings") or {}), "sleep": sleep}
+    await request.app.state.db.devices.update_one({"_id": device_id}, {"$set": {"settings.sleep": sleep}})
+    return public(d)
 
 
 class DraftIn(BaseModel):

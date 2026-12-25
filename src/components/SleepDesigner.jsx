@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Button, Checkbox, Dialog, DialogSurface, DialogTitle, Dropdown, Field, Input, Menu, MenuItem, MenuList, MenuPopover, MenuTrigger,
+  Badge, Button, Checkbox, Dialog, DialogSurface, DialogTitle, Dropdown, Field, Input, Menu, MenuItem, MenuList, MenuPopover, MenuTrigger,
   MessageBar, MessageBarBody, Option, Spinner, Switch, Text, Textarea, Tooltip, makeStyles, mergeClasses, tokens,
 } from '@fluentui/react-components';
 import {
-  Add20Regular, ArrowClockwise20Regular, ArrowUndo20Regular, Copy20Regular, Delete20Regular, Dismiss20Regular, LayoutColumnTwo20Regular, Save20Regular,
+  Add20Regular, ArrowClockwise20Regular, ArrowUndo20Regular, Copy20Regular, Delete20Regular, Dismiss20Regular, LayoutColumnTwo20Regular, Library20Regular, Save20Regular,
 } from '@fluentui/react-icons';
 import { useApi } from '../auth.jsx';
 import { useDialog } from './useDialog.jsx';
+import { CategoryInput } from './SleepGallery.jsx';
 
 const MIN_W = 4;
 const MIN_H = 2;
@@ -65,12 +66,16 @@ function freePlace(widgets, w, h, grid) {
   return null;
 }
 
-/** Design the reader's sleep screen: drag, resize and restyle widgets drawn by the server with real data. */
-export default function SleepDesigner({ device, sources, onClose }) {
+/**
+ * Design a sleep screen: drag, resize and restyle widgets drawn by the server with real data.
+ * `start`: { designId } or { template } (or { copy: design }); without it, the design the reader uses.
+ */
+export default function SleepDesigner({ device, start, sources, onClose, onGallery }) {
   const s = useStyles();
   const api = useApi();
   const { ask, element: dialog } = useDialog();
-  const [info, setInfo] = useState(null); // { catalog, templates, grid, on }
+  const [info, setInfo] = useState(null); // { catalog, templates, grid, on, designId, designs }
+  const [doc, setDoc] = useState({ id: null, name: '', category: '' });
   const [widgets, setWidgets] = useState([]);
   const [past, setPast] = useState([]);
   const [chosen, setChosen] = useState(null);
@@ -87,10 +92,13 @@ export default function SleepDesigner({ device, sources, onClose }) {
   useEffect(() => {
     api(`devices/${device.id}/sleep-design`).then((r) => {
       setInfo(r);
-      setWidgets(r.widgets.length ? r.widgets : r.templates[0].widgets);
-      setDirty(!r.widgets.length);
+      const saved = r.designs.find((d) => d.id === (start ? start.designId : r.designId));
+      const base = saved || start?.copy || r.templates.find((t) => t.name === start?.template) || r.templates[0];
+      setWidgets(base.widgets);
+      setDoc({ id: saved?.id || null, name: start?.copy ? `${base.name} (copia)`.slice(0, 60) : base.name, category: base.category || '' });
+      setDirty(!saved);
     }).catch((e) => setError(e.message));
-  }, [api, device.id]);
+  }, [api, device.id, start]);
 
   // The panel as big as the room allows.
   const watcher = useRef(null);
@@ -170,7 +178,7 @@ export default function SleepDesigner({ device, sources, onClose }) {
       w: mode === 'h' ? w.w : clamp(w.w + dx, MIN_W, grid.cols - w.x),
       h: mode === 'w' ? w.h : clamp(w.h + dy, MIN_H, grid.rows - w.y),
     });
-  const start = (e, w, mode) => {
+  const grab = (e, w, mode) => {
     if (e.button) return;
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -191,7 +199,7 @@ export default function SleepDesigner({ device, sources, onClose }) {
     }
     setDrag(null);
   };
-  const dragProps = (w, mode) => ({ onPointerDown: (e) => start(e, w, mode), onPointerMove: moveDrag, onPointerUp: endDrag, onPointerCancel: endDrag });
+  const dragProps = (w, mode) => ({ onPointerDown: (e) => grab(e, w, mode), onPointerMove: moveDrag, onPointerUp: endDrag, onPointerCancel: endDrag });
   const keys = (e, w) => {
     const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
     if (d) {
@@ -203,24 +211,35 @@ export default function SleepDesigner({ device, sources, onClose }) {
     }
   };
 
-  const save = async (on) => {
+  const inUse = info.on && !!doc.id && info.designId === doc.id;
+  const save = async (use) => {
     setSaving(true);
+    setError(null);
     try {
-      const { enabled, refreshMinutes } = { enabled: false, refreshMinutes: 5, ...device.settings.sleep };
-      await api(`devices/${device.id}`, { method: 'PATCH', body: { settings: { sleep: { enabled: on || enabled, refreshMinutes, layout: { on, widgets } } } } });
-      onClose(true);
+      const body = { name: doc.name.trim() || 'Mi diseño', category: doc.category.trim(), widgets };
+      const saved = doc.id
+        ? await api(`designs/${doc.id}`, { method: 'PATCH', body })
+        : await api('designs', { method: 'POST', body });
+      setDoc({ id: saved.id, name: saved.name, category: saved.category });
+      setDirty(false);
+      if (use) await api(`devices/${device.id}/sleep-use`, { method: 'POST', body: { designId: saved.id } });
+      if (use || inUse) onClose(true);
+      else onGallery();
     } catch (e) {
       setError(e.message);
       setSaving(false);
     }
   };
-  const close = async () => {
-    if (dirty && past.length && !await ask({
-      title: '¿Cerrar sin guardar?', body: 'Se pierden los cambios de este diseño.',
-      actions: [{ label: 'Seguir editando', value: false }, { label: 'Cerrar sin guardar', appearance: 'primary' }],
+  const leave = async (go) => {
+    if (dirty && (past.length || doc.id) && !await ask({
+      title: '¿Salir sin guardar?', body: 'Se pierden los cambios de este diseño.',
+      actions: [{ label: 'Seguir editando', value: false }, { label: 'Salir sin guardar', appearance: 'primary' }],
     })) return;
-    onClose(false);
+    go();
   };
+  const close = () => leave(() => onClose(false));
+  const rename = (p) => { setDoc((d) => ({ ...d, ...p })); setDirty(true); };
+  const categories = [...new Set(info.designs.map((d) => d.category).filter(Boolean))];
 
   const choice = (label, value, options, onPick) => (
     <Field label={label} size="small">
@@ -235,11 +254,13 @@ export default function SleepDesigner({ device, sources, onClose }) {
       <Dialog open onOpenChange={(_, d) => !d.open && close()}>
         <DialogSurface className={s.surface}>
           <div className={s.bar}>
-            <DialogTitle>Diseñar el reposo · {device.name}</DialogTitle>
+            <DialogTitle>{doc.name || 'Diseño sin nombre'}</DialogTitle>
+            {inUse && <Badge appearance="tint" color="success">En uso</Badge>}
             {busy && <Spinner size="tiny" label="Dibujando…" />}
             <span className={s.grow} />
             <Tooltip content="Deshacer" relationship="label"><Button appearance="subtle" icon={<ArrowUndo20Regular />} disabled={!past.length} onClick={undo} /></Tooltip>
             <Tooltip content="Traer los datos otra vez" relationship="label"><Button appearance="subtle" icon={<ArrowClockwise20Regular />} onClick={() => setPics({})} /></Tooltip>
+            <Tooltip content="Mis diseños" relationship="label"><Button appearance="subtle" icon={<Library20Regular />} onClick={() => leave(onGallery)} /></Tooltip>
             <Menu>
               <MenuTrigger disableButtonEnhancement><Button icon={<LayoutColumnTwo20Regular />}>Plantillas</Button></MenuTrigger>
               <MenuPopover><MenuList>
@@ -252,7 +273,14 @@ export default function SleepDesigner({ device, sources, onClose }) {
                 {info.catalog.map((k) => <MenuItem key={k.type} disabled={!!k.missing} secondaryContent={k.missing ? `Conecta ${k.missing}` : undefined} onClick={() => add(k)}>{k.label}</MenuItem>)}
               </MenuList></MenuPopover>
             </Menu>
-            <Button appearance="primary" icon={<Save20Regular />} disabled={saving || !widgets.length} onClick={() => save(true)}>Guardar y usar</Button>
+            {inUse
+              ? <Button appearance="primary" icon={<Save20Regular />} disabled={saving || !widgets.length} onClick={() => save(false)}>Guardar</Button>
+              : (
+                <>
+                  <Button icon={<Save20Regular />} disabled={saving || !widgets.length} onClick={() => save(false)}>Guardar</Button>
+                  <Button appearance="primary" disabled={saving || !widgets.length} onClick={() => save(true)}>Guardar y usar</Button>
+                </>
+              )}
             <Tooltip content="Cerrar" relationship="label"><Button appearance="subtle" icon={<Dismiss20Regular />} onClick={close} /></Tooltip>
           </div>
           {error && <MessageBar intent="error"><MessageBarBody>{error}</MessageBarBody></MessageBar>}
@@ -329,15 +357,15 @@ export default function SleepDesigner({ device, sources, onClose }) {
                 </>
               ) : (
                 <>
+                  <Field label="Nombre del diseño" size="small"><Input maxLength={60} value={doc.name} onChange={(_, d) => rename({ name: d.value })} /></Field>
+                  <CategoryInput value={doc.category} known={categories} onChange={(category) => rename({ category })} />
+                  {inUse && <Text size={200} className={s.muted}>«{device.name}» usa este diseño: al guardar, cambia en su próximo despertar.</Text>}
                   <Text weight="semibold">Arrastra los widgets</Text>
                   <Text size={200} className={s.muted}>
                     Toca uno para cambiar su estilo, y tira de los puntos azules para cambiar su tamaño. Cada widget sale con tus datos de ahora, tal como lo dibujará el lector.
                   </Text>
                   <Text size={200} className={s.muted}>Con el teclado: flechas para mover, Mayús + flechas para el tamaño y Supr para quitar.</Text>
                 </>
-              )}
-              {info.on && (
-                <Button size="small" appearance="subtle" disabled={saving} onClick={() => save(false)}>Volver a la pantalla automática (guarda este diseño)</Button>
               )}
             </div>
           </div>

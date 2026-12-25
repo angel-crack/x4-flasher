@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Button, Dialog, DialogSurface, DialogTitle, Spinner, Text, makeStyles, tokens } from '@fluentui/react-components';
-import { DesignIdeas20Regular } from '@fluentui/react-icons';
+import { DesignIdeas20Regular, Library20Regular } from '@fluentui/react-icons';
 import { useApi } from '../auth.jsx';
 
 const useStyles = makeStyles({
@@ -24,7 +24,7 @@ const hhmm = (iso) => {
 };
 
 /** What the reader's panel shows while it sleeps: the last picture the server gave it. */
-export default function SleepMirror({ device, onDesign }) {
+export default function SleepMirror({ device, onDesign, onGallery }) {
   const s = useStyles();
   const api = useApi();
   const [shown, setShown] = useState(null);
@@ -58,6 +58,7 @@ export default function SleepMirror({ device, onDesign }) {
       <div className={s.off}>
         <Text size={200} className={s.muted}>Pantalla de reposo apagada. Diséñala o actívala en «Pantallas».</Text>
         <Button size="small" icon={<DesignIdeas20Regular />} onClick={onDesign}>Diseñar</Button>
+        <Button size="small" icon={<Library20Regular />} onClick={onGallery}>Mis diseños</Button>
       </div>
     );
   }
@@ -82,6 +83,7 @@ export default function SleepMirror({ device, onDesign }) {
         {error && <Text size={200}>Sin actualizar: {error}</Text>}
         <div className={s.off}>
           <Button size="small" appearance="primary" icon={<DesignIdeas20Regular />} onClick={onDesign}>Diseñar</Button>
+          <Button size="small" icon={<Library20Regular />} onClick={onGallery}>Mis diseños</Button>
           <Button size="small" onClick={() => setBig(true)}>Ver a tamaño real</Button>
         </div>
       </div>
