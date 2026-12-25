@@ -2,19 +2,26 @@
 
 The reader sleeps with this image on the panel (e-ink keeps it without power),
 wakes every few minutes, asks for the image again and redraws only when it
-changed (ETag / If-None-Match).
+changed (ETag / If-None-Match). The last picture handed to each reader is kept
+(`sleepShown`), so the web shows the very same pixels.
 
 Image format ("1bpp-msb-480x800"): 480×800 pixels in portrait, as the reader
 is held; rows top to bottom, 60 bytes per row, most significant bit = leftmost
 pixel, bit 1 = black. 48 000 bytes, no header.
 """
 
+import base64
 import hashlib
+import io
+import zlib
 from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from PIL import Image, ImageDraw, ImageFont
+
+from . import agenda
 
 WIDTH, HEIGHT = 480, 800
 FORMAT = "1bpp-msb-480x800"
@@ -23,6 +30,8 @@ REFRESH_CHOICES = (5, 15, 30, 60)
 DEFAULT_REFRESH_MINUTES = 5
 
 MARGIN = 22
+FOOT_H = 34
+UBUNTU = Path(__file__).parent / "fonts" / "Ubuntu-Regular.ttf"  # the reader's own UI font
 # DejaVu comes from the image (fonts-dejavu-core); Arial is a macOS fallback for local dev.
 FONTS = {
     False: [Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"), Path("/System/Library/Fonts/Supplemental/Arial.ttf")],
@@ -89,7 +98,7 @@ def render(blocks: list[dict], footer: str) -> Image.Image:
     img = Image.new("L", (WIDTH, HEIGHT), 255)
     draw = ImageDraw.Draw(img)
     foot_f = font(16)
-    foot_h = 34
+    foot_h = FOOT_H
     top, bottom = MARGIN, HEIGHT - foot_h - 8
     blocks = blocks or [{"title": "eink", "lines": ["Elige en la web qué mostrar en reposo."]}]
 
@@ -99,15 +108,19 @@ def render(blocks: list[dict], footer: str) -> Image.Image:
     title_h = title_f.size + 10
     line_h = body_f.size + 7
     gap = 18
-    space = (bottom - top - gap * (n - 1)) // n
+    spaces = _share(blocks, (bottom - top - gap * (n - 1)) // n, title_h + 8, body_f, line_h)
 
     y = top
-    for b in blocks:
+    for b, space in zip(blocks, spaces):
         end = y + space
         draw.text((MARGIN, y), _fit(draw, b.get("title") or "", title_f, WIDTH - 2 * MARGIN), font=title_f, fill=0)
         y += title_h
         draw.rectangle((MARGIN, y, WIDTH - MARGIN, y + 1), fill=0)
         y += 8
+        if b.get("view"):
+            agenda.draw(draw, b["view"], MARGIN, WIDTH - MARGIN, y, end, font, _fit, body_f)
+            y = end + gap
+            continue
         lines = [ln for ln in b.get("lines") or []]
         for ln in lines:
             step = line_h if ln.strip() else line_h // 2
@@ -122,6 +135,71 @@ def render(blocks: list[dict], footer: str) -> Image.Image:
     fw = draw.textlength(footer, font=foot_f)
     draw.text(((WIDTH - fw) / 2, HEIGHT - foot_h + 8), footer, font=foot_f, fill=0)
     return img
+
+
+def _share(blocks: list[dict], fair: int, head: int, body_f, line_h: int) -> list[int]:
+    """Equal room for every block, except that an agenda takes what short blocks leave empty."""
+    spaces = [fair] * len(blocks)
+    for i, b in enumerate(blocks):
+        want = head + agenda.height(b["view"], body_f) - fair if b.get("view") else 0
+        for j, other in enumerate(blocks):
+            if want <= 0:
+                break
+            if other.get("view"):
+                continue
+            need = head + sum(line_h if ln.strip() else line_h // 2 for ln in other.get("lines") or [])
+            take = min(want, max(spaces[j] - need, 0))
+            spaces[i], spaces[j], want = spaces[i] + take, spaces[j] - take, want - take
+    return spaces
+
+
+def reader_footer(img: Image.Image, via: str, battery: int | None) -> Image.Image:
+    """The picture as the reader shows it: the Hub firmware covers the bottom band with
+    its own status (drawFooter in EinkSleep.cpp), in its own font."""
+    out = img.convert("L")
+    draw = ImageDraw.Draw(out)
+    draw.fontmode = "1"
+    band = FOOT_H - 1
+    draw.rectangle((0, HEIGHT - band, WIDTH, HEIGHT), fill=255)
+    text = "Synced · BT" if via == "bluetooth" else "Synced · Wi-Fi"
+    if battery is not None:
+        text += f"  ·  batería {battery}%"
+    f = ImageFont.truetype(str(UBUNTU), 10 * 150 / 72)  # 10 pt at 150 dpi, like the firmware's
+    draw.text(((WIDTH - draw.textlength(text, font=f)) // 2, HEIGHT - band + 6), text, font=f, fill=0)
+    return out
+
+
+def from_bits(bits: bytes) -> Image.Image:
+    return Image.frombytes("1", (WIDTH, HEIGHT), bytes(b ^ 0xFF for b in bits))
+
+
+def png_url(img: Image.Image) -> str:
+    buf = io.BytesIO()
+    img.convert("1", dither=Image.Dither.NONE).save(buf, "PNG")
+    return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+
+
+def refresh_seconds(device: dict, change_at: datetime | None = None, now: datetime | None = None) -> int:
+    """When the reader should ask again: its usual interval, or right after the
+    next meeting starts or ends if that comes first."""
+    secs = sleep_settings(device)["refreshMinutes"] * 60
+    if change_at and now:
+        # A little late on purpose: the reader's clock drifts while it sleeps.
+        secs = min(secs, max(int((change_at - now).total_seconds()) + 20, 60))
+    return secs
+
+
+async def remember_shown(db, device: dict, pic: dict, had_etag: str, *, via: str, battery: int | None,
+                         refresh: int, now: datetime) -> None:
+    """Keeps what this reader has on its panel. `confirmed`: it came back saying it has this picture."""
+    seen = {"via": via, "battery": battery, "contactAt": now, "refreshSeconds": refresh}
+    confirmed = had_etag.strip().strip('"') == pic["etag"]
+    if confirmed:
+        r = await db.sleepShown.update_one({"_id": device["_id"], "etag": pic["etag"]}, {"$set": {**seen, "confirmed": True}})
+        if r.matched_count:
+            return
+    await db.sleepShown.replace_one({"_id": device["_id"]}, {
+        **seen, "etag": pic["etag"], "bits": zlib.compress(pic["bits"], 9), "sentAt": now, "confirmed": confirmed}, upsert=True)
 
 
 def to_bits(img: Image.Image) -> bytes:
@@ -139,12 +217,8 @@ def footer_text(changed_at: datetime, battery: int | None) -> str:
 
 async def sleep_picture(request, device: dict, settings, now_utc: datetime, battery: int | None,
                         *, preview: bool = False) -> dict:
-    """{etag, bits | png, count}. The ETag covers the data (and battery in 10 % steps),
+    """{etag, bits | png, count, changeAt}. The ETag covers the data (and battery in 10 % steps),
     not the clock, so an unchanged screen costs the reader no redraw."""
-    import base64
-    import io
-    from zoneinfo import ZoneInfo
-
     from .feed import build_feed
 
     idx = sleep_screen_indexes(device)
@@ -152,16 +226,19 @@ async def sleep_picture(request, device: dict, settings, now_utc: datetime, batt
     blocks: list[dict] = []
     if idx:
         chosen = [prefs["screens"][i] for i in idx]
-        feed = await build_feed(request, {**device, "settings": {**prefs, "screens": chosen}}, settings, now_utc)
+        feed = await build_feed(request, {**device, "settings": {**prefs, "screens": chosen}}, settings, now_utc, for_sleep=True)
         # The status screen's clock would change the picture every minute; the footer
         # already says when it was drawn.
         blocks = [{**b, "lines": b["lines"][1:]} if b.get("type") == "status" else b for b in feed["screens"]]
+    tz = ZoneInfo(prefs.get("timezone") or settings.default_timezone)
+    now = now_utc.astimezone(tz)
+    changes = [c for b in blocks if b.get("agenda") and (c := agenda.next_change(b["agenda"]["items"], now))]
+    blocks = [agenda.agenda_block(b, now) if b.get("agenda") else b for b in blocks]
     # Today's habits (reading from the reader itself, the rest from MyLife) on top.
     try:
         from .presets import Ctx
         from .reading import habit_lines, today_rows
-        tzname = prefs.get("timezone") or settings.default_timezone
-        rows = await today_rows(Ctx(request, device["ownerSub"], now_utc.astimezone(ZoneInfo(tzname))))
+        rows = await today_rows(Ctx(request, device["ownerSub"], now))
         if rows:
             blocks = [{"title": "Hábitos de hoy", "lines": habit_lines(rows)}] + blocks[: MAX_BLOCKS - 1]
     except Exception:  # the sleep picture must never fail because of habits
@@ -169,17 +246,15 @@ async def sleep_picture(request, device: dict, settings, now_utc: datetime, batt
         logging.getLogger(__name__).exception("Habits for the sleep picture failed")
     etag = content_key(blocks) + (f"-b{battery // 10}" if battery is not None else "")
 
-    tz = ZoneInfo(prefs.get("timezone") or settings.default_timezone)
     state = device.get("sleepState") or {}
     changed_at = state.get("changedAt") if state.get("etag") == etag and not preview else now_utc
     if not preview and state.get("etag") != etag:
         await request.app.state.db.devices.update_one({"_id": device["_id"]}, {"$set": {"sleepState": {"etag": etag, "changedAt": now_utc}}})
     img = render(blocks, footer_text(changed_at.astimezone(tz), battery))
-    out: dict = {"etag": etag, "count": len(idx)}
+    out: dict = {"etag": etag, "count": len(idx), "changeAt": min(changes, default=None)}
     if preview:
-        buf = io.BytesIO()
-        img.convert("1", dither=Image.Dither.NONE).save(buf, "PNG")
-        out["png"] = base64.b64encode(buf.getvalue()).decode()
+        via = (device.get("lastSync") or {}).get("via") or "bluetooth"
+        out["png"] = png_url(reader_footer(img, via, battery))
     else:
         out["bits"] = to_bits(img)
     return out

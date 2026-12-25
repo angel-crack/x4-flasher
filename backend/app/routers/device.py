@@ -15,7 +15,7 @@ from ..home import build_home
 from ..presets import Ctx
 from ..reading import parse_upload, relay, store
 from ..tabs import TABS, NotFound, build_item, build_tab
-from ..sleep import FORMAT, sleep_picture, sleep_settings
+from ..sleep import FORMAT, refresh_seconds, remember_shown, sleep_picture
 from ..security import hash_token, new_code, new_token
 
 log = logging.getLogger(__name__)
@@ -208,12 +208,14 @@ async def sleep_image(
         seen["battery"] = battery
     await request.app.state.db.devices.update_one({"_id": device["_id"]}, {"$set": seen})
 
-    sl = sleep_settings(device)
-    headers = {"X-Refresh-Seconds": str(sl["refreshMinutes"] * 60), "Cache-Control": "no-store"}
+    headers = {"X-Refresh-Seconds": str(refresh_seconds(device)), "Cache-Control": "no-store"}
     if not sleep_on(device):
         return Response(status_code=204, headers=headers)
     pic = await sleep_picture(request, device, settings, now, battery)
+    refresh = refresh_seconds(device, pic["changeAt"], now)
+    headers["X-Refresh-Seconds"] = str(refresh)
     headers["ETag"] = f'"{pic["etag"]}"'
+    await remember_shown(request.app.state.db, device, pic, if_none_match or "", via="wifi", battery=battery, refresh=refresh, now=now)
     if if_none_match and if_none_match.strip().strip('"') == pic["etag"]:
         return Response(status_code=304, headers=headers)
     headers["X-Image-Format"] = FORMAT

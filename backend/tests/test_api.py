@@ -98,8 +98,19 @@ def test_stranger_is_refused(client):
     assert client.get("/api/devices", headers={"X-Dev-User": "stranger@example.com"}).status_code == 403
 
 
+def _png_bits(url):
+    import base64
+    import io
+
+    from PIL import Image
+
+    from app.sleep import to_bits
+    return to_bits(Image.open(io.BytesIO(base64.b64decode(url.split(",", 1)[1]))))
+
+
 def test_sleep_image(client):
     device, token = pair(client)
+    assert client.get(f"/api/devices/{device['id']}/sleep-shown", headers=ME).json() == {"on": False}
     auth = {"Authorization": f"Bearer {token}"}
     # Off by default: 204, the reader goes back to its normal sleep screen.
     r = client.get("/api/device/sleep-image", headers=auth)
@@ -116,12 +127,21 @@ def test_sleep_image(client):
     assert r.status_code == 200 and len(r.content) == 48000
     assert r.headers["X-Image-Format"] == "1bpp-msb-480x800" and r.headers["X-Refresh-Seconds"] == "900"
     etag = r.headers["ETag"]
+    # The web shows those same pixels (but the footer, which the reader draws itself).
+    shown = client.get(f"/api/devices/{device['id']}/sleep-shown", headers=ME).json()
+    assert shown["live"] and shown["via"] == "wifi" and not shown["confirmed"] and not shown["late"]
+    assert _png_bits(shown["png"])[:766 * 60] == r.content[:766 * 60]
+    assert client.get(f"/api/devices/{device['id']}/sleep-shown", headers=OTHER).status_code == 404
     assert any(r.content) and not all(b == 0xFF for b in r.content)  # some ink, mostly paper
     # Same data → 304; new data → new image.
     assert client.get("/api/device/sleep-image?battery=85", headers={**auth, "If-None-Match": etag}).status_code == 304
+    again = client.get(f"/api/devices/{device['id']}/sleep-shown", headers=ME).json()
+    assert again["confirmed"] and again["sentAt"] == shown["sentAt"] and again["contactAt"] > shown["contactAt"]
     assert client.get("/api/devices", headers=ME).json()[0]["battery"] == 85
     screens[0]["body"] = "c"
     client.patch(f"/api/devices/{device['id']}", json={"settings": {"screens": screens, "sleep": {"enabled": True}}}, headers=ME)
+    # Saved in the web but not fetched yet: the panel still has the old picture.
+    assert client.get(f"/api/devices/{device['id']}/sleep-shown", headers=ME).json()["png"] == again["png"]
     r = client.get("/api/device/sleep-image?battery=85", headers={**auth, "If-None-Match": etag})
     assert r.status_code == 200 and r.headers["ETag"] != etag
 

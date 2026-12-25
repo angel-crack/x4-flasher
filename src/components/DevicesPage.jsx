@@ -10,6 +10,7 @@ import {
 } from '@fluentui/react-icons';
 import Section from './Section.jsx';
 import { useApi, useAuth } from '../auth.jsx';
+import SleepMirror from './SleepMirror.jsx';
 import { useDialog } from './useDialog.jsx';
 import { Connections, Sources } from './ConnectionsSections.jsx';
 
@@ -182,6 +183,7 @@ export default function DevicesPage() {
                 <Button icon={<Eye20Regular />} onClick={async () => setPreview({ device: d, feed: await api(`devices/${d.id}/feed`), page: 0 })}>Vista previa</Button>
                 <Button appearance="subtle" icon={<Delete20Regular />} onClick={() => remove(d)}>Olvidar</Button>
               </div>
+              <SleepMirror device={d} />
             </Card>
           ))}
         {devices?.length > 0 && !devices.some((d) => d.model === 'simulado') && (
@@ -457,6 +459,7 @@ function ScreensDialog({ device, types, sources, presets, onClose }) {
                 <Text size={200} className={s.muted}>
                   Al dormir, el lector muestra las pantallas marcadas «En reposo» ({sleepCount}/4) sin gastar batería en mostrarlas.
                   Cada {sleep.refreshMinutes} min despierta unos segundos, pide los datos nuevos, redibuja si cambiaron y vuelve a dormir.
+                  {' '}La agenda se mueve con la hora: también despierta cuando empieza o termina una reunión.
                   {sleep.refreshMinutes === 5 && ' A 5 min la batería dura unas 2–3 semanas; a 15 min, unas 3 veces más.'}
                 </Text>
                 {sleep.enabled && !sleepCount && <Text size={200}>Marca «En reposo» en al menos una pantalla.</Text>}

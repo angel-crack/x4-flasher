@@ -401,7 +401,7 @@ class Preset:
     app: str
     label: str
     description: str
-    run: Callable[["Ctx", dict], Awaitable[tuple[str, list[str]]]]
+    run: Callable[["Ctx", dict], Awaitable[tuple]]  # title, lines[, extra keys for the screen]
     options: list[Option] = field(default_factory=list)
 
 
@@ -452,11 +452,15 @@ def _list(v: Any) -> list[dict]:
     return [x for x in v if isinstance(x, dict)] if isinstance(v, list) else []
 
 
-async def _agenda(ctx: Ctx, o: dict) -> tuple[str, list[str]]:
+async def _agenda(ctx: Ctx, o: dict) -> tuple[str, list[str], dict]:
+    from .agenda import agenda_items
     events, tenants = await ctx.get("negentropix", "/api/data/events"), await ctx.get("negentropix", "/api/tenants")
     days = o["days"]
     title = f"Agenda · {short_date(ctx.now.date())}" if days == 1 else f"Agenda · {days} días"
-    return title, agenda_lines(_list(events), _list(tenants), ctx.now.date(), ctx.tz, days)
+    today = ctx.now.date()
+    # `agenda` is for the sleep screen, which draws it against the clock (see agenda.py).
+    return (title, agenda_lines(_list(events), _list(tenants), today, ctx.tz, days),
+            {"agenda": {"days": days, "items": agenda_items(_list(events), _list(tenants), today, ctx.tz)}})
 
 
 async def _tickets(ctx: Ctx, o: dict) -> tuple[str, list[str]]:
@@ -549,8 +553,8 @@ async def preset_screen(ctx: Ctx, screen: dict, *, force: bool = False) -> dict:
         if hit:
             return _titled(hit["screen"], screen)
     try:
-        title, lines = await preset.run(ctx, opts)
-        out, ttl = {"type": preset.type, "title": title, "lines": lines[:40]}, CACHE_SECONDS
+        title, lines, *extra = await preset.run(ctx, opts)
+        out, ttl = {"type": preset.type, "title": title, "lines": lines[:40], **(extra[0] if extra else {})}, CACHE_SECONDS
     except Exception as exc:  # one bad screen must never break the whole feed
         if not isinstance(exc, ConnectorError):
             log.exception("Preset %s failed", preset.type)

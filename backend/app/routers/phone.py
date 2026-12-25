@@ -18,7 +18,7 @@ from ..feed import sleep_on
 from ..home import build_home
 from ..presets import Ctx
 from ..reading import parse_upload, relay, store
-from ..sleep import sleep_picture, sleep_settings
+from ..sleep import refresh_seconds, remember_shown, sleep_picture
 from ..tabs import build_tab
 
 log = logging.getLogger(__name__)
@@ -121,7 +121,7 @@ async def sync(body: SyncIn, principal: ReadingPrincipal, request: Request,
 async def _sleep(request: Request, d: dict, settings: Settings, now: datetime, body: SyncIn) -> dict:
     """{"on": false} | {"on", "refresh", "etag"[, "z"]}: z (base64 zlib of the 1-bit picture)
     only when it differs from the reader's."""
-    refresh = sleep_settings(d)["refreshMinutes"] * 60
+    refresh = refresh_seconds(d)
     if not sleep_on(d):
         return {"on": False, "refresh": refresh}
     try:
@@ -129,6 +129,8 @@ async def _sleep(request: Request, d: dict, settings: Settings, now: datetime, b
     except Exception:
         log.exception("Phone sync: sleep picture failed")
         return {"on": True, "refresh": refresh, "etag": body.etag}
+    refresh = refresh_seconds(d, pic["changeAt"], now)
+    await remember_shown(request.app.state.db, d, pic, body.etag, via="bluetooth", battery=body.battery, refresh=refresh, now=now)
     etag = f'"{pic["etag"]}"'
     out = {"on": True, "refresh": refresh, "etag": etag}
     if body.etag.strip().strip('"') != pic["etag"]:

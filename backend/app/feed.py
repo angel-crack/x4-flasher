@@ -68,7 +68,7 @@ def build_screen(screen: dict, device: dict, now: datetime, data: dict | None = 
     return {"type": kind or "unknown", "title": title, "lines": ["Fuente aún no conectada."]}
 
 
-async def build_feed(request: Request, device: dict, settings: Settings, now_utc: datetime) -> dict:
+async def build_feed(request: Request, device: dict, settings: Settings, now_utc: datetime, *, for_sleep: bool = False) -> dict:
     prefs = device.get("settings") or {}
     tz = ZoneInfo(prefs.get("timezone") or settings.default_timezone)
     now = now_utc.astimezone(tz)
@@ -76,6 +76,8 @@ async def build_feed(request: Request, device: dict, settings: Settings, now_utc
     data = await _screens_data(request, device, screens)
     ctx = Ctx(request, device["ownerSub"], now)
     presets = await asyncio.gather(*(preset_screen(ctx, s) for s in screens if s.get("type") in PRESETS))
+    if not for_sleep:  # only the sleep screen draws these; the reader has little RAM
+        presets = [{k: v for k, v in p.items() if k != "agenda"} for p in presets]
     built = iter(presets)
     return {
         "v": 1,

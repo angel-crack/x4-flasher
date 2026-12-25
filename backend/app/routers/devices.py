@@ -1,7 +1,8 @@
 """Managing readers from the web app (signed-in person)."""
 
 import secrets
-from datetime import UTC, datetime
+import zlib
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -9,9 +10,9 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 from ..auth import CurrentPrincipal
 from ..config import Settings, get_settings
-from ..feed import SCREEN_TYPES, build_feed
+from ..feed import SCREEN_TYPES, build_feed, sleep_on
 from ..presets import PRESETS, clean_options
-from ..sleep import DEFAULT_REFRESH_MINUTES, MAX_BLOCKS, REFRESH_CHOICES, sleep_picture
+from ..sleep import DEFAULT_REFRESH_MINUTES, MAX_BLOCKS, REFRESH_CHOICES, from_bits, png_url, reader_footer, sleep_picture
 from ..security import normalize_code
 from .device import issue_device_token
 
@@ -160,12 +161,34 @@ async def remove(device_id: str, request: Request, principal: CurrentPrincipal) 
     """Forgets the reader; its token stops working immediately."""
     await owned(request, principal, device_id)
     await request.app.state.db.devices.delete_one({"_id": device_id})
+    await request.app.state.db.sleepShown.delete_one({"_id": device_id})
 
 
 @router.get("/{device_id}/feed")
 async def preview(device_id: str, request: Request, principal: CurrentPrincipal, settings: Annotated[Settings, Depends(get_settings)]) -> dict:
     """Exactly what the reader would get now (doesn't touch lastSeenAt)."""
     return await build_feed(request, await owned(request, principal, device_id), settings, datetime.now(UTC))
+
+
+@router.get("/{device_id}/sleep-shown")
+async def sleep_shown(device_id: str, request: Request, principal: CurrentPrincipal,
+                      settings: Annotated[Settings, Depends(get_settings)]) -> dict:
+    """What the reader has on its panel while it sleeps: the last picture it was given, not a
+    new drawing. `live: false` = it hasn't asked for one yet, so this is how it would look."""
+    d = await owned(request, principal, device_id)
+    if not sleep_on(d):
+        return {"on": False}
+    now = datetime.now(UTC)
+    s = await request.app.state.db.sleepShown.find_one({"_id": device_id})
+    if not s:
+        pic = await sleep_picture(request, d, settings, now, d.get("battery"), preview=True)
+        return {"on": True, "live": False, "png": pic["png"]}
+    img = from_bits(zlib.decompress(s["bits"]))
+    due = s["contactAt"] + timedelta(seconds=s["refreshSeconds"])
+    return {"on": True, "live": True, "png": png_url(reader_footer(img, s["via"], s["battery"])), "via": s["via"],
+            "sentAt": s["sentAt"], "contactAt": s["contactAt"], "nextAt": due, "confirmed": s["confirmed"],
+            # One missed wake can be bad luck; after that the reader itself says "Unsync".
+            "late": now > due + timedelta(seconds=max(s["refreshSeconds"], 300))}
 
 
 class SleepPreviewIn(BaseModel):
@@ -182,5 +205,5 @@ async def sleep_preview(device_id: str, body: SleepPreviewIn, request: Request, 
         await _check_data_screens(request, principal, body.screens)
         d = {**d, "settings": {**(d.get("settings") or {}), "screens": [s.model_dump(exclude_none=True) for s in body.screens]}}
     pic = await sleep_picture(request, d, settings, datetime.now(UTC), d.get("battery"), preview=True)
-    return {"png": "data:image/png;base64," + pic["png"], "blocks": pic["count"]}
+    return {"png": pic["png"], "blocks": pic["count"]}
 
