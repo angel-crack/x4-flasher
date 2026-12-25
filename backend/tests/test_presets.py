@@ -9,7 +9,7 @@ import pytest
 
 from app.presets import (
     agenda_lines, balance_lines, clean_options, debt_lines, events_on, money, period_bounds, PRESETS, recent_lines,
-    spending_lines, task_lines, ticket_lines, WIDTH,
+    spending_lines, task_lines, ticket_lines, TITLE_WIDTH, WIDTH,
 )
 from tests.test_connections import client, world  # noqa: F401 (fixtures)
 
@@ -44,7 +44,7 @@ def test_agenda_today_with_repeats_and_all_day():
     two = agenda_lines(events, TENANTS, today, BOG, days=2)
     assert two[0] == "— Hoy —" and two[4] == "— Mañana —"
     assert [t for t, _ in events_on(events, date(2026, 12, 5), BOG)] == [None, time(7)]  # the change (started yesterday) + daily "Saltado"
-    assert all(len(ln) <= WIDTH for ln in two)
+    assert all(len(ln) <= TITLE_WIDTH for ln in two)
     assert agenda_lines([], TENANTS, today, BOG) == ["Nada en la agenda."]
 
 
@@ -57,7 +57,7 @@ def test_open_tickets_critical_first_then_newest():
     ]
     title, lines = ticket_lines(cases, TENANTS, limit=2)
     assert title == "Tickets abiertos (3) · 1 crítico"
-    assert lines[0] == "S1 RU CS3" and lines[1].endswith("…") and len(lines[1]) == WIDTH
+    assert lines[0] == "S1 RU CS3" and lines[1].endswith("…") and len(lines[1]) == TITLE_WIDTH
     assert lines[2] == "S3 CG CS2" and lines[4] == "…y 1 más"
     assert ticket_lines([], TENANTS)[1] == ["No hay tickets abiertos. ✓"]
 

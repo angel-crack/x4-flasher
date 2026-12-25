@@ -31,6 +31,7 @@ log = logging.getLogger(__name__)
 
 # Line width that reads well on the 480 px wide screen with the reader's font.
 WIDTH = 38
+TITLE_WIDTH = 90  # titles: the reader and the pictures cut them to the room there really is
 PRESET_MAX_BYTES = 8 * 1024 * 1024  # whole collections (tickets with their history) can be big
 CACHE_SECONDS = 300
 ERROR_CACHE_SECONDS = 60
@@ -185,7 +186,7 @@ def agenda_lines(events: list[dict], tenants: list[dict], today: date, tz: ZoneI
         for t, e in found:
             code = codes.get(e.get("tenantId"), "")
             when = t.strftime("%H:%M") if t else "Todo el día"
-            lines.append(clip(f"{when} · {e.get('title') or 'Sin título'}" + (f" [{code}]" if code and len(codes) > 1 else "")))
+            lines.append(clip(f"{when} · {e.get('title') or 'Sin título'}" + (f" [{code}]" if code and len(codes) > 1 else ""), TITLE_WIDTH))
     return lines
 
 
@@ -199,7 +200,7 @@ def ticket_lines(cases: list[dict], tenants: list[dict], limit: int = 8) -> tupl
         code = codes.get(c.get("tenantId"), "")
         prefix = f"S{c.get('severity') or '?'} " + (f"{code} " if code and len(codes) > 1 else "")
         lines.append(clip(prefix + (c.get("number") or "")))
-        lines.append(clip("   " + (c.get("title") or "Sin título")))
+        lines.append(clip("   " + (c.get("title") or "Sin título"), TITLE_WIDTH))
     if not open_:
         lines = ["No hay tickets abiertos. ✓"]
     elif len(open_) > limit:
@@ -218,7 +219,7 @@ def task_lines(items: list[dict], me_id: str | None, limit: int = 8) -> tuple[st
     mine = [w for w in items or [] if isinstance(w, dict) and w.get("status") != "done" and (me_id is None or w.get("assigneeId") == me_id)]
     mine.sort(key=lambda w: w.get("updatedAt") or "", reverse=True)
     mine.sort(key=lambda w: (STATUS_ORDER.get(w.get("status"), 3), w.get("priority") or 4))
-    lines = [clip(("▸ " if w.get("status") == "inProgress" else "· ") + (w.get("title") or f"#{w.get('id')}")) for w in mine[:limit]]
+    lines = [clip(("▸ " if w.get("status") == "inProgress" else "· ") + (w.get("title") or f"#{w.get('id')}"), TITLE_WIDTH) for w in mine[:limit]]
     if not mine:
         lines = ["Nada pendiente. ✓"]
     elif len(mine) > limit:
