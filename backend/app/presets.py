@@ -463,15 +463,23 @@ async def _agenda(ctx: Ctx, o: dict) -> tuple[str, list[str], dict]:
             {"agenda": {"days": days, "items": agenda_items(_list(events), _list(tenants), today, ctx.tz)}})
 
 
-async def _tickets(ctx: Ctx, o: dict) -> tuple[str, list[str]]:
+async def _tickets(ctx: Ctx, o: dict) -> tuple:
     cases, tenants = await ctx.get("negentropix", "/api/data/cases"), await ctx.get("negentropix", "/api/tenants")
-    return ticket_lines(_list(cases), _list(tenants), o["limit"])
+    title, lines = ticket_lines(_list(cases), _list(tenants), o["limit"])
+    return title, lines, _count_stat(title, "tickets abiertos")
 
 
-async def _tasks(ctx: Ctx, o: dict) -> tuple[str, list[str]]:
+async def _tasks(ctx: Ctx, o: dict) -> tuple:
     me = await ctx.get("negentropix", "/api/me")
     items = await ctx.get("negentropix", "/api/data/workItems")
-    return task_lines(_list(items), me.get("id") if isinstance(me, dict) else None, o["limit"])
+    title, lines = task_lines(_list(items), me.get("id") if isinstance(me, dict) else None, o["limit"])
+    return title, lines, _count_stat(title, "tareas")
+
+
+def _count_stat(title: str, label: str) -> dict:
+    """"Tickets abiertos (9) · 1 crítico" → the big number a widget can show."""
+    m = re.search(r"\((\d+)\)(?: · (.*))?", title)
+    return {"stat": {"value": m[1], "label": label, "note": m[2] or ""}} if m else {}
 
 
 def _since(d: datetime, limit: int = 5000) -> str:
@@ -485,12 +493,15 @@ async def _balances(ctx: Ctx, o: dict) -> tuple[str, list[str]]:
     return "Saldos", balance_lines(wallets, txs)
 
 
-async def _spending(ctx: Ctx, o: dict) -> tuple[str, list[str]]:
+async def _spending(ctx: Ctx, o: dict) -> tuple:
     settings = await ctx.get("mylife", "/v1/money/settings")
     lo, hi = period_bounds(settings if isinstance(settings, dict) else {}, ctx.now)
     txs = _list(await ctx.get("mylife", _since(lo)))
     cats = _list(await ctx.get("mylife", "/v1/categories"))
-    return spending_lines(txs, cats, lo, hi, o["top"])
+    title, lines = spending_lines(txs, cats, lo, hi, o["top"])
+    if not lines[0].startswith("Total "):
+        return title, lines
+    return title, lines, {"stat": {"value": lines[0].split()[-1], "label": "gastado este mes", "note": lines[1]}}
 
 
 async def _recent(ctx: Ctx, o: dict) -> tuple[str, list[str]]:

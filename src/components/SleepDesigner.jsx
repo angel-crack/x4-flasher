@@ -1,0 +1,349 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Button, Checkbox, Dialog, DialogSurface, DialogTitle, Dropdown, Field, Input, Menu, MenuItem, MenuList, MenuPopover, MenuTrigger,
+  MessageBar, MessageBarBody, Option, Spinner, Switch, Text, Textarea, Tooltip, makeStyles, mergeClasses, tokens,
+} from '@fluentui/react-components';
+import {
+  Add20Regular, ArrowClockwise20Regular, ArrowUndo20Regular, Copy20Regular, Delete20Regular, Dismiss20Regular, LayoutColumnTwo20Regular, Save20Regular,
+} from '@fluentui/react-icons';
+import { useApi } from '../auth.jsx';
+import { useDialog } from './useDialog.jsx';
+
+const MIN_W = 4;
+const MIN_H = 2;
+const MAX_WIDGETS = 16;
+const PANEL_W = 480;
+const PANEL_H = 800;
+
+const useStyles = makeStyles({
+  surface: { maxWidth: '1080px', width: '96vw', maxHeight: '96vh', height: '96vh', padding: '16px', display: 'flex', flexDirection: 'column', gap: '12px', boxSizing: 'border-box' },
+  bar: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' },
+  grow: { flex: 1 },
+  body: { display: 'flex', gap: '20px', flex: 1, minHeight: 0, '@media (max-width: 760px)': { flexDirection: 'column', overflowY: 'auto' } },
+  stage: { flex: '1 1 auto', minWidth: 0, minHeight: 0, display: 'flex', justifyContent: 'center', alignItems: 'flex-start', '@media (max-width: 760px)': { flex: '0 0 auto', height: '66vh' } },
+  side: { flex: '0 0 300px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '12px', paddingRight: '6px', '@media (max-width: 760px)': { flex: '0 0 auto', overflowY: 'visible' } },
+  // The panel's own colours, whatever the web's theme.
+  panel: { position: 'relative', backgroundColor: '#e9e7e1', outline: '8px solid #4a4a4a', borderRadius: '2px', margin: '8px', flexShrink: 0, overflow: 'hidden' },
+  grid: { backgroundImage: 'linear-gradient(to right, rgba(0,0,0,.07) 1px, transparent 1px), linear-gradient(to bottom, rgba(0,0,0,.07) 1px, transparent 1px)' },
+  widget: {
+    position: 'absolute', boxSizing: 'border-box', cursor: 'grab', touchAction: 'none', userSelect: 'none', overflow: 'visible',
+    outline: '1px dashed rgba(0,0,0,.28)', outlineOffset: '-1px',
+    ':hover': { outline: '1px solid #0f6cbd' },
+    ':focus-visible': { outline: '2px solid #0f6cbd' },
+  },
+  // zIndex and opacity isolate the blending below, so they bring their own paper.
+  chosen: { outline: '2px solid #0f6cbd !important', zIndex: 2, backgroundColor: '#e9e7e1' },
+  clash: { outline: '2px solid #c50f1f !important' },
+  moving: { cursor: 'grabbing', opacity: 0.85, backgroundColor: '#e9e7e1' },
+  pic: { display: 'block', mixBlendMode: 'multiply', pointerEvents: 'none', maxWidth: 'none' },
+  clip: { position: 'absolute', inset: 0, overflow: 'hidden' },
+  wait: { position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#333', fontSize: '12px' },
+  handle: { position: 'absolute', backgroundColor: '#0f6cbd', border: '2px solid #fff', borderRadius: '50%', width: '16px', height: '16px', boxSizing: 'border-box', touchAction: 'none' },
+  foot: { position: 'absolute', left: 0, right: 0, bottom: 0, borderTop: '1px solid #111', color: '#555', display: 'flex', alignItems: 'center', justifyContent: 'center', boxSizing: 'border-box' },
+  muted: { color: tokens.colorNeutralForeground3 },
+  two: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' },
+  picks: { display: 'flex', flexDirection: 'column' },
+  drop: { minWidth: '0' },
+});
+
+const overlaps = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+const newId = () => `w${Math.random().toString(36).slice(2, 10)}`;
+const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
+/** What a widget's picture depends on: anything but where it is. */
+const look = ({ id, x, y, ...rest }) => JSON.stringify(rest);
+
+/** The first free place for a w×h widget, shrinking it if there is none; null when the panel is full. */
+function freePlace(widgets, w, h, grid) {
+  for (const [tw, th] of [[w, h], [Math.min(w, 12), h], [Math.min(w, 12), Math.ceil(h / 2)], [8, 4], [MIN_W, MIN_H]]) {
+    for (let y = 0; y + th <= grid.rows; y++) {
+      for (let x = 0; x + tw <= grid.cols; x++) {
+        const spot = { x, y, w: tw, h: th };
+        if (!widgets.some((o) => overlaps(o, spot))) return spot;
+      }
+    }
+  }
+  return null;
+}
+
+/** Design the reader's sleep screen: drag, resize and restyle widgets drawn by the server with real data. */
+export default function SleepDesigner({ device, sources, onClose }) {
+  const s = useStyles();
+  const api = useApi();
+  const { ask, element: dialog } = useDialog();
+  const [info, setInfo] = useState(null); // { catalog, templates, grid, on }
+  const [widgets, setWidgets] = useState([]);
+  const [past, setPast] = useState([]);
+  const [chosen, setChosen] = useState(null);
+  const [pics, setPics] = useState({}); // look → PNG
+  const [habits, setHabits] = useState([]);
+  const [drag, setDrag] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState(null);
+  const [dirty, setDirty] = useState(false);
+  const [scale, setScale] = useState(0.8);
+  const lastPic = useRef({}); // id → its latest picture, shown while a new one is drawn
+
+  useEffect(() => {
+    api(`devices/${device.id}/sleep-design`).then((r) => {
+      setInfo(r);
+      setWidgets(r.widgets.length ? r.widgets : r.templates[0].widgets);
+      setDirty(!r.widgets.length);
+    }).catch((e) => setError(e.message));
+  }, [api, device.id]);
+
+  // The panel as big as the room allows.
+  const watcher = useRef(null);
+  const stage = useCallback((el) => {
+    watcher.current?.disconnect();
+    if (!el) return;
+    const fit = () => setScale(clamp(Math.min((el.clientWidth - 20) / PANEL_W, (el.clientHeight - 20) / PANEL_H), 0.4, 1));
+    watcher.current = new ResizeObserver(fit);
+    watcher.current.observe(el);
+    fit();
+  }, []);
+
+  // Only the widgets whose look changed are drawn again; moving one asks for nothing.
+  const missing = useMemo(() => widgets.filter((w) => !pics[look(w)]), [widgets, pics]);
+  useEffect(() => {
+    if (!missing.length || drag) return undefined;
+    let alive = true;
+    const t = setTimeout(async () => {
+      setBusy(true);
+      try {
+        const r = await api(`devices/${device.id}/sleep-draft`, { method: 'POST', body: { widgets: missing } });
+        if (!alive) return;
+        setPics((p) => ({ ...p, ...Object.fromEntries(missing.map((w) => [look(w), r.pictures[w.id]])) }));
+        if (r.habits.length) setHabits(r.habits);
+        setError(null);
+      } catch (e) {
+        if (alive) setError(`No se pudo dibujar: ${e.message}`);
+      } finally {
+        if (alive) setBusy(false);
+      }
+    }, 250);
+    return () => { alive = false; clearTimeout(t); setBusy(false); };
+  }, [api, device.id, missing, drag]);
+
+  if (!info) {
+    return (
+      <Dialog open onOpenChange={(_, d) => !d.open && onClose(false)}>
+        <DialogSurface>{error ? <Text>No se pudo abrir el diseñador: {error}</Text> : <Spinner label="Abriendo el diseñador…" />}</DialogSurface>
+      </Dialog>
+    );
+  }
+
+  const { grid } = info;
+  const cell = grid.cell * scale;
+  const kindOf = (w) => info.catalog.find((c) => c.type === w.type);
+  const sel = widgets.find((w) => w.id === chosen);
+  const clashes = new Set(widgets.filter((a) => widgets.some((b) => a !== b && overlaps(a, b))).map((w) => w.id));
+
+  const change = (next) => {
+    setPast((p) => [...p.slice(-49), widgets]);
+    setWidgets(next);
+    setError(null);
+    setDirty(true);
+  };
+  const patch = (id, p) => change(widgets.map((w) => (w.id === id ? { ...w, ...p } : w)));
+  const undo = () => {
+    if (!past.length) return;
+    setWidgets(past[past.length - 1]);
+    setPast(past.slice(0, -1));
+  };
+  const place = (w) => {
+    const spot = freePlace(widgets, w.w, w.h, grid);
+    if (!spot) return setError('No queda espacio libre: achica o quita algún widget.');
+    const id = newId();
+    setError(null);
+    change([...widgets, { ...w, ...spot, id }]);
+    setChosen(id);
+  };
+  const add = (k) => place({ type: k.type, style: k.styles[0].key, w: k.w, h: k.h, size: 'm', frame: 'none', header: true });
+  const remove = (id) => { change(widgets.filter((w) => w.id !== id)); setChosen(null); };
+
+  // --- drag and resize: whole cells, kept inside the panel ---
+  const moved = (w, mode, dx, dy) => (mode === 'move'
+    ? { ...w, x: clamp(w.x + dx, 0, grid.cols - w.w), y: clamp(w.y + dy, 0, grid.rows - w.h) }
+    : {
+      ...w,
+      w: mode === 'h' ? w.w : clamp(w.w + dx, MIN_W, grid.cols - w.x),
+      h: mode === 'w' ? w.h : clamp(w.h + dy, MIN_H, grid.rows - w.y),
+    });
+  const start = (e, w, mode) => {
+    if (e.button) return;
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setChosen(w.id);
+    setDrag({ id: w.id, mode, px: e.clientX, py: e.clientY, from: w, before: widgets });
+  };
+  const moveDrag = (e) => {
+    if (!drag) return;
+    const next = moved(drag.from, drag.mode, Math.round((e.clientX - drag.px) / cell), Math.round((e.clientY - drag.py) / cell));
+    setWidgets((l) => l.map((w) => (w.id === drag.id ? next : w)));
+  };
+  const endDrag = () => {
+    if (!drag) return;
+    const now = widgets.find((w) => w.id === drag.id);
+    if (JSON.stringify(now) !== JSON.stringify(drag.from)) {
+      setPast((p) => [...p.slice(-49), drag.before]);
+      setDirty(true);
+    }
+    setDrag(null);
+  };
+  const dragProps = (w, mode) => ({ onPointerDown: (e) => start(e, w, mode), onPointerMove: moveDrag, onPointerUp: endDrag, onPointerCancel: endDrag });
+  const keys = (e, w) => {
+    const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+    if (d) {
+      e.preventDefault();
+      patch(w.id, moved(w, e.shiftKey ? 'both' : 'move', ...d));
+    } else if (e.key === 'Delete' || e.key === 'Backspace') {
+      e.preventDefault();
+      remove(w.id);
+    }
+  };
+
+  const save = async (on) => {
+    setSaving(true);
+    try {
+      const { enabled, refreshMinutes } = { enabled: false, refreshMinutes: 5, ...device.settings.sleep };
+      await api(`devices/${device.id}`, { method: 'PATCH', body: { settings: { sleep: { enabled: on || enabled, refreshMinutes, layout: { on, widgets } } } } });
+      onClose(true);
+    } catch (e) {
+      setError(e.message);
+      setSaving(false);
+    }
+  };
+  const close = async () => {
+    if (dirty && past.length && !await ask({
+      title: '¿Cerrar sin guardar?', body: 'Se pierden los cambios de este diseño.',
+      actions: [{ label: 'Seguir editando', value: false }, { label: 'Cerrar sin guardar', appearance: 'primary' }],
+    })) return;
+    onClose(false);
+  };
+
+  const choice = (label, value, options, onPick) => (
+    <Field label={label} size="small">
+      <Dropdown className={s.drop} value={options.find((o) => o.key === value)?.label || ''} selectedOptions={[value]} onOptionSelect={(_, d) => onPick(d.optionValue)}>
+        {options.map((o) => <Option key={o.key} value={o.key}>{o.label}</Option>)}
+      </Dropdown>
+    </Field>
+  );
+
+  return (
+    <>
+      <Dialog open onOpenChange={(_, d) => !d.open && close()}>
+        <DialogSurface className={s.surface}>
+          <div className={s.bar}>
+            <DialogTitle>Diseñar el reposo · {device.name}</DialogTitle>
+            {busy && <Spinner size="tiny" label="Dibujando…" />}
+            <span className={s.grow} />
+            <Tooltip content="Deshacer" relationship="label"><Button appearance="subtle" icon={<ArrowUndo20Regular />} disabled={!past.length} onClick={undo} /></Tooltip>
+            <Tooltip content="Traer los datos otra vez" relationship="label"><Button appearance="subtle" icon={<ArrowClockwise20Regular />} onClick={() => setPics({})} /></Tooltip>
+            <Menu>
+              <MenuTrigger disableButtonEnhancement><Button icon={<LayoutColumnTwo20Regular />}>Plantillas</Button></MenuTrigger>
+              <MenuPopover><MenuList>
+                {info.templates.map((t) => <MenuItem key={t.name} onClick={() => { change(t.widgets.map((w) => ({ ...w, id: newId() }))); setChosen(null); }}>{t.name}</MenuItem>)}
+              </MenuList></MenuPopover>
+            </Menu>
+            <Menu>
+              <MenuTrigger disableButtonEnhancement><Button icon={<Add20Regular />} disabled={widgets.length >= MAX_WIDGETS}>Añadir</Button></MenuTrigger>
+              <MenuPopover><MenuList>
+                {info.catalog.map((k) => <MenuItem key={k.type} disabled={!!k.missing} secondaryContent={k.missing ? `Conecta ${k.missing}` : undefined} onClick={() => add(k)}>{k.label}</MenuItem>)}
+              </MenuList></MenuPopover>
+            </Menu>
+            <Button appearance="primary" icon={<Save20Regular />} disabled={saving || !widgets.length} onClick={() => save(true)}>Guardar y usar</Button>
+            <Tooltip content="Cerrar" relationship="label"><Button appearance="subtle" icon={<Dismiss20Regular />} onClick={close} /></Tooltip>
+          </div>
+          {error && <MessageBar intent="error"><MessageBarBody>{error}</MessageBarBody></MessageBar>}
+
+          <div className={s.body}>
+            <div className={s.stage} ref={stage}>
+              <div className={mergeClasses(s.panel, s.grid)} style={{ width: PANEL_W * scale, height: PANEL_H * scale, backgroundSize: `${cell}px ${cell}px` }}
+                onPointerDown={() => setChosen(null)}>
+                {widgets.map((w) => {
+                  const pic = pics[look(w)];
+                  if (pic) lastPic.current[w.id] = { src: pic, w: w.w, h: w.h };
+                  const shown = lastPic.current[w.id];
+                  const active = w.id === chosen;
+                  return (
+                    <div key={w.id} role="button" tabIndex={0} aria-pressed={active} data-widget={w.type}
+                      aria-label={`${w.title || kindOf(w)?.label}. Flechas para mover, Mayús y flechas para cambiar el tamaño`}
+                      className={mergeClasses(s.widget, active && s.chosen, clashes.has(w.id) && s.clash, drag?.id === w.id && s.moving)}
+                      style={{ left: w.x * cell, top: w.y * cell, width: w.w * cell, height: w.h * cell }}
+                      onFocus={() => setChosen(w.id)} onKeyDown={(e) => keys(e, w)} {...dragProps(w, 'move')}>
+                      <div className={s.clip}>
+                        {shown && <img className={s.pic} src={shown.src} alt="" draggable={false} width={shown.w * cell} height={shown.h * cell} />}
+                      </div>
+                      {!shown && <div className={s.wait}>{kindOf(w)?.label}…</div>}
+                      {active && (
+                        <>
+                          <span className={s.handle} data-handle="w" style={{ right: 0, top: '50%', marginTop: -8, cursor: 'ew-resize' }} {...dragProps(w, 'w')} />
+                          <span className={s.handle} data-handle="h" style={{ bottom: 0, left: '50%', marginLeft: -8, cursor: 'ns-resize' }} {...dragProps(w, 'h')} />
+                          <span className={s.handle} data-handle="both" style={{ right: 0, bottom: 0, cursor: 'nwse-resize' }} {...dragProps(w, 'both')} />
+                        </>
+                      )}
+                    </div>
+                  );
+                })}
+                <div className={s.foot} style={{ height: 34 * scale, fontSize: 16 * scale }}>Synced · batería (lo pone el lector)</div>
+              </div>
+            </div>
+
+            <div className={s.side}>
+              {clashes.size > 0 && <MessageBar intent="warning"><MessageBarBody>Los widgets en rojo se tapan entre sí.</MessageBarBody></MessageBar>}
+              {sel ? (
+                <>
+                  <div className={s.bar}>
+                    <Text weight="semibold" className={s.grow}>{kindOf(sel)?.label}</Text>
+                    <Tooltip content="Duplicar" relationship="label"><Button size="small" appearance="subtle" icon={<Copy20Regular />} disabled={widgets.length >= MAX_WIDGETS} onClick={() => place(sel)} /></Tooltip>
+                    <Tooltip content="Quitar" relationship="label"><Button size="small" appearance="subtle" icon={<Delete20Regular />} onClick={() => remove(sel.id)} /></Tooltip>
+                  </div>
+                  {kindOf(sel)?.styles.length > 1 && choice('Cómo se muestra', sel.style, kindOf(sel).styles, (v) => patch(sel.id, { style: v }))}
+                  <div className={s.two}>
+                    {choice('Letra', sel.size || 'm', [{ key: 's', label: 'Pequeña' }, { key: 'm', label: 'Mediana' }, { key: 'l', label: 'Grande' }], (v) => patch(sel.id, { size: v }))}
+                    {choice('Fondo', sel.frame || 'none', [{ key: 'none', label: 'Sin marco' }, { key: 'box', label: 'Con marco' }, { key: 'dark', label: 'Negro' }], (v) => patch(sel.id, { frame: v }))}
+                  </div>
+                  <Switch label="Mostrar título" checked={sel.header !== false} onChange={(_, d) => patch(sel.id, { header: d.checked })} />
+                  {sel.header !== false && (
+                    <Field label="Título" size="small"><Input maxLength={60} placeholder={kindOf(sel)?.title} value={sel.title || ''} onChange={(_, d) => patch(sel.id, { title: d.value || undefined })} /></Field>
+                  )}
+                  {sel.type === 'agenda' && choice('Días en la lista', String(sel.days || 1), [{ key: '1', label: 'Hoy' }, { key: '2', label: 'Hoy y mañana' }, { key: '3', label: '3 días' }], (v) => patch(sel.id, { days: Number(v) }))}
+                  {sel.type === 'habits' && habits.length > 1 && (
+                    <Field label="Qué hábitos" size="small">
+                      <div className={s.picks}>
+                        {habits.map((h) => (
+                          <Checkbox key={h} label={h} checked={!sel.pick || sel.pick.includes(h)} onChange={(_, d) => {
+                            const on = habits.filter((x) => (x === h ? d.checked : !sel.pick || sel.pick.includes(x)));
+                            if (on.length) patch(sel.id, { pick: on.length === habits.length ? undefined : on });
+                          }} />
+                        ))}
+                      </div>
+                    </Field>
+                  )}
+                  {sel.type === 'text' && <Field label="Texto" size="small"><Textarea rows={5} maxLength={2000} value={sel.body || ''} onChange={(_, d) => patch(sel.id, { body: d.value || undefined })} /></Field>}
+                  {sel.type === 'data' && (sources.length
+                    ? choice('Dato', sel.sourceId || '', sources.map((x) => ({ key: x.id, label: x.name })), (v) => patch(sel.id, { sourceId: v }))
+                    : <Text size={200}>Primero añade un dato en Lectores → Datos.</Text>)}
+                  <Text size={200} className={s.muted}>{sel.w * grid.cell} × {sel.h * grid.cell} px. Lo que no cabe se corta: agranda el widget o usa letra más pequeña.</Text>
+                </>
+              ) : (
+                <>
+                  <Text weight="semibold">Arrastra los widgets</Text>
+                  <Text size={200} className={s.muted}>
+                    Toca uno para cambiar su estilo, y tira de los puntos azules para cambiar su tamaño. Cada widget sale con tus datos de ahora, tal como lo dibujará el lector.
+                  </Text>
+                  <Text size={200} className={s.muted}>Con el teclado: flechas para mover, Mayús + flechas para el tamaño y Supr para quitar.</Text>
+                </>
+              )}
+              {info.on && (
+                <Button size="small" appearance="subtle" disabled={saving} onClick={() => save(false)}>Volver a la pantalla automática (guarda este diseño)</Button>
+              )}
+            </div>
+          </div>
+        </DialogSurface>
+      </Dialog>
+      {dialog}
+    </>
+  );
+}

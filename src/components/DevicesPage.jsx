@@ -11,6 +11,7 @@ import {
 import Section from './Section.jsx';
 import { useApi, useAuth } from '../auth.jsx';
 import SleepMirror from './SleepMirror.jsx';
+import SleepDesigner from './SleepDesigner.jsx';
 import { useDialog } from './useDialog.jsx';
 import { Connections, Sources } from './ConnectionsSections.jsx';
 
@@ -75,6 +76,7 @@ export default function DevicesPage() {
   const [pairOpen, setPairOpen] = useState(false);
   const [editing, setEditing] = useState(null);
   const [preview, setPreview] = useState(null);
+  const [designing, setDesigning] = useState(null);
   const { ask, element: dialog } = useDialog();
 
   const load = useCallback(async () => {
@@ -183,7 +185,7 @@ export default function DevicesPage() {
                 <Button icon={<Eye20Regular />} onClick={async () => setPreview({ device: d, feed: await api(`devices/${d.id}/feed`), page: 0 })}>Vista previa</Button>
                 <Button appearance="subtle" icon={<Delete20Regular />} onClick={() => remove(d)}>Olvidar</Button>
               </div>
-              <SleepMirror device={d} />
+              <SleepMirror device={d} onDesign={() => setDesigning(d)} />
             </Card>
           ))}
         {devices?.length > 0 && !devices.some((d) => d.model === 'simulado') && (
@@ -199,6 +201,7 @@ export default function DevicesPage() {
 
       {pairOpen && <PairDialog onClose={(changed) => { setPairOpen(false); if (changed) load(); }} />}
       {editing && <ScreensDialog device={editing} types={types} sources={sources} presets={presets} onClose={(changed) => { setEditing(null); if (changed) load(); }} />}
+      {designing && <SleepDesigner device={designing} sources={sources} onClose={(changed) => { setDesigning(null); if (changed) load(); }} />}
       {preview && <PreviewDialog preview={preview} setPreview={setPreview} />}
       {dialog}
     </div>
@@ -462,7 +465,8 @@ function ScreensDialog({ device, types, sources, presets, onClose }) {
                   {' '}La agenda se mueve con la hora: también despierta cuando empieza o termina una reunión.
                   {sleep.refreshMinutes === 5 && ' A 5 min la batería dura unas 2–3 semanas; a 15 min, unas 3 veces más.'}
                 </Text>
-                {sleep.enabled && !sleepCount && <Text size={200}>Marca «En reposo» en al menos una pantalla.</Text>}
+                {sleep.layout?.on && <Text size={200}>Ahora manda tu diseño propio (botón «Diseñar»): las casillas «En reposo» no se usan.</Text>}
+                {sleep.enabled && !sleepCount && !sleep.layout?.on && <Text size={200}>Marca «En reposo» en al menos una pantalla.</Text>}
                 {sleepPic === 'loading' && <Spinner size="tiny" label="Dibujando la imagen…" />}
                 {sleepPic?.error && <Text size={200}>No se pudo dibujar: {sleepPic.error}</Text>}
                 {typeof sleepPic === 'string' && sleepPic !== 'loading' && (

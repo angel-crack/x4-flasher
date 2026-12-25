@@ -73,9 +73,9 @@ def draw(d: ImageDraw.ImageDraw, view: dict, x0: int, x1: int, y: int, end: int,
             d.text((x0, y), fit(d, i["name"], body_f, int(x1 - x0 - vw - 12)), font=body_f, fill=0)
             _bar(d, x0, x1, y + body_f.size + 7, 11, i["pct"])
         else:
-            split = x0 + 150
-            d.text((x0, y), fit(d, i["name"], body_f, 142), font=body_f, fill=0)
-            _bar(d, split, max(int(x1 - max(vw, 90) - 10), split + 40), y + body_f.size // 2 - 3, 10, i["pct"])
+            split = x0 + min(150, int((x1 - x0) * 0.36))
+            d.text((x0, y), fit(d, i["name"], body_f, split - x0 - 8), font=body_f, fill=0)
+            _bar(d, split, max(int(x1 - max(vw, min(90, (x1 - x0) * 0.22)) - 10), split + 40), y + body_f.size // 2 - 3, 10, i["pct"])
         y += step
     if grid_h:
         _tracker(d, [i for i in items if i["cells"]], view["today"], x0, x1, y + 6, end, font, fit, body_f)
@@ -93,20 +93,22 @@ def _tracker(d: ImageDraw.ImageDraw, items: list[dict], today: date, x0: int, x1
     if rows < 1:
         return
     small = font(max(body_f.size - 4, 13))
+    # Narrow widgets show fewer days; the % is always the whole month's.
     pitch, right = 9, 46
-    left = x1 - right - DAYS * pitch
+    n = max(min((x1 - x0 - right - min(120, int((x1 - x0) * 0.275))) // pitch, DAYS), 1)
+    left = x1 - right - n * pitch
     # Mondays carry their date; today a mark.
-    for c in range(DAYS):
-        day = today - timedelta(days=DAYS - 1 - c)
-        if day.weekday() == 0 and c < DAYS - 2:
+    for c in range(n):
+        day = today - timedelta(days=n - 1 - c)
+        if day.weekday() == 0 and c < n - 2:
             d.text((left + c * pitch, y), str(day.day), font=font(13), fill=0)
-    tx = left + (DAYS - 1) * pitch + 3
+    tx = left + (n - 1) * pitch + 3
     d.polygon([(tx - 5, y + 9), (tx + 5, y + 9), (tx, y + 16)], fill=0)
     y += HEAD_H
     for i in items[:rows]:
         d.text((x0, y), fit(d, i["name"], small, left - x0 - 8), font=small, fill=0)
         cy = y + (small.size - 7) // 2 + 1
-        for c, v in enumerate(i["cells"]):
+        for c, v in enumerate(i["cells"][-n:]):
             x = left + c * pitch
             if v is None:
                 d.point((x + 3, cy + 3), fill=0)

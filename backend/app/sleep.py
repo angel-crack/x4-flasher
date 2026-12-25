@@ -15,13 +15,13 @@ import hashlib
 import io
 import zlib
 from datetime import datetime
-from functools import lru_cache
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from PIL import Image, ImageDraw, ImageFont
 
-from . import agenda, habits
+from . import agenda, habits, widgets
+from .drawing import fit as _fit, font, text_line
 
 WIDTH, HEIGHT = 480, 800
 FORMAT = "1bpp-msb-480x800"
@@ -33,25 +33,16 @@ MARGIN = 22
 VIEWS = {"agenda": agenda, "habits": habits}  # blocks drawn as more than lines of text
 FOOT_H = 34
 UBUNTU = Path(__file__).parent / "fonts" / "Ubuntu-Regular.ttf"  # the reader's own UI font
-# DejaVu comes from the image (fonts-dejavu-core); Arial is a macOS fallback for local dev.
-FONTS = {
-    False: [Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"), Path("/System/Library/Fonts/Supplemental/Arial.ttf")],
-    True: [Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"), Path("/System/Library/Fonts/Supplemental/Arial Bold.ttf")],
-}
-
-
-@lru_cache(maxsize=16)
-def font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont:
-    for p in FONTS[bold]:
-        if p.exists():
-            return ImageFont.truetype(str(p), size)
-    return ImageFont.load_default(size)  # Pillow's own font (no accents); last resort
-
-
 def sleep_settings(device: dict) -> dict:
     s = (device.get("settings") or {}).get("sleep") or {}
     minutes = s.get("refreshMinutes") if s.get("refreshMinutes") in REFRESH_CHOICES else DEFAULT_REFRESH_MINUTES
     return {"enabled": bool(s.get("enabled")), "refreshMinutes": minutes}
+
+
+def custom_widgets(device: dict) -> list[dict]:
+    """The person's own design (see widgets.py), or [] while the automatic one is on."""
+    layout = ((device.get("settings") or {}).get("sleep") or {}).get("layout") or {}
+    return (layout.get("widgets") or []) if layout.get("on") else []
 
 
 def sleep_screen_indexes(device: dict) -> list[int]:
@@ -68,31 +59,6 @@ def content_key(blocks: list[dict]) -> str:
             h.update(b"\n" + line.encode())
         h.update(b"\x00")
     return h.hexdigest()[:24]
-
-
-def _fit(draw: ImageDraw.ImageDraw, text: str, f, width: int) -> str:
-    if draw.textlength(text, font=f) <= width:
-        return text
-    while text and draw.textlength(text + "…", font=f) > width:
-        text = text[:-1]
-    return text.rstrip() + "…"
-
-
-def _line(draw: ImageDraw.ImageDraw, y: int, line: str, f) -> None:
-    """Same rules as the reader's own screens: leading spaces indent, and a run
-    of 2+ spaces after some text puts the rest flush right."""
-    x, width = MARGIN, WIDTH - 2 * MARGIN
-    stripped = line.lstrip(" ")
-    if len(stripped) < len(line):
-        x, width = x + 20, width - 20
-    gap = stripped.rfind("  ")
-    if gap > 0 and stripped[gap:].strip():
-        label, value = stripped[:gap].rstrip(), stripped[gap:].strip()
-        vw = draw.textlength(value, font=f)
-        draw.text((x + width - vw, y), value, font=f, fill=0)
-        draw.text((x, y), _fit(draw, label, f, int(width - vw - 12)), font=f, fill=0)
-    else:
-        draw.text((x, y), _fit(draw, stripped, f, width), font=f, fill=0)
 
 
 def render(blocks: list[dict], footer: str) -> Image.Image:
@@ -128,7 +94,7 @@ def render(blocks: list[dict], footer: str) -> Image.Image:
             if y + step > end:
                 break
             if ln.strip():
-                _line(draw, y, ln, body_f)
+                text_line(draw, MARGIN, WIDTH - MARGIN, y, ln, body_f)
             y += step
         y = end + gap
 
@@ -220,8 +186,18 @@ async def sleep_picture(request, device: dict, settings, now_utc: datetime, batt
     not the clock, so an unchanged screen costs the reader no redraw."""
     from .feed import build_feed
 
-    idx = sleep_screen_indexes(device)
     prefs = device.get("settings") or {}
+    if design := custom_widgets(device):
+        now = now_utc.astimezone(ZoneInfo(prefs.get("timezone") or settings.default_timezone))
+        data = await widgets.load(request, device["ownerSub"], design, now)
+        img = widgets.compose(design, data)
+        ImageDraw.Draw(img).rectangle((0, HEIGHT - FOOT_H, WIDTH, HEIGHT - FOOT_H), fill=0)
+        bits = to_bits(img)
+        out = {"etag": "w" + hashlib.sha256(bits).hexdigest()[:24], "count": len(design), "changeAt": data.change_at}
+        if preview:
+            return {**out, "png": png_url(reader_footer(img, (device.get("lastSync") or {}).get("via") or "bluetooth", battery))}
+        return {**out, "bits": bits}
+    idx = sleep_screen_indexes(device)
     blocks: list[dict] = []
     if idx:
         chosen = [prefs["screens"][i] for i in idx]

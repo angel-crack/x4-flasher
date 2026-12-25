@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Button, Dialog, DialogSurface, DialogTitle, Spinner, Text, makeStyles, tokens } from '@fluentui/react-components';
+import { DesignIdeas20Regular } from '@fluentui/react-icons';
 import { useApi } from '../auth.jsx';
 
 const useStyles = makeStyles({
@@ -9,6 +10,7 @@ const useStyles = makeStyles({
   // The panel's paper colour, under the black pixels.
   paper: { display: 'block', backgroundColor: '#e9e7e1' },
   info: { display: 'flex', flexDirection: 'column', gap: '6px', flex: '1 1 220px', maxWidth: '420px' },
+  off: { display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' },
   muted: { color: tokens.colorNeutralForeground3 },
   // Exact size, one image pixel per screen pixel of the reader.
   big: { width: 'fit-content', maxWidth: '96vw', padding: '16px', boxSizing: 'border-box' },
@@ -22,7 +24,7 @@ const hhmm = (iso) => {
 };
 
 /** What the reader's panel shows while it sleeps: the last picture the server gave it. */
-export default function SleepMirror({ device }) {
+export default function SleepMirror({ device, onDesign }) {
   const s = useStyles();
   const api = useApi();
   const [shown, setShown] = useState(null);
@@ -51,7 +53,14 @@ export default function SleepMirror({ device }) {
     return error ? <Text size={200} className={s.muted}>No se pudo traer la pantalla de reposo: {error}</Text>
       : <Spinner size="tiny" label="Trayendo la pantalla de reposo…" />;
   }
-  if (!shown.on) return <Text size={200} className={s.muted}>Pantalla de reposo apagada. Actívala en «Pantallas».</Text>;
+  if (!shown.on) {
+    return (
+      <div className={s.off}>
+        <Text size={200} className={s.muted}>Pantalla de reposo apagada. Diséñala o actívala en «Pantallas».</Text>
+        <Button size="small" icon={<DesignIdeas20Regular />} onClick={onDesign}>Diseñar</Button>
+      </div>
+    );
+  }
 
   const via = shown.via === 'bluetooth' ? 'Bluetooth' : 'Wi-Fi';
   return (
@@ -71,7 +80,10 @@ export default function SleepMirror({ device }) {
           </>
         ) : <Text size={200}>El lector todavía no ha pedido su imagen desde que existe esta vista. Cuando despierte, aquí saldrá la que tiene puesta.</Text>}
         {error && <Text size={200}>Sin actualizar: {error}</Text>}
-        <div><Button size="small" onClick={() => setBig(true)}>Ver a tamaño real</Button></div>
+        <div className={s.off}>
+          <Button size="small" appearance="primary" icon={<DesignIdeas20Regular />} onClick={onDesign}>Diseñar</Button>
+          <Button size="small" onClick={() => setBig(true)}>Ver a tamaño real</Button>
+        </div>
       </div>
       {big && (
         <Dialog open onOpenChange={(_, d) => !d.open && setBig(false)}>

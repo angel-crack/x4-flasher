@@ -23,7 +23,7 @@ from fastapi import Request
 from .config import Settings
 from .connectors import ConnectorError, fetch, select
 from .presets import APPS, PRESETS, Ctx, preset_screen
-from .sleep import sleep_screen_indexes, sleep_settings
+from .sleep import custom_widgets, sleep_screen_indexes, sleep_settings
 
 MAX_LINES = 40
 LINE_CHARS = 120
@@ -77,7 +77,7 @@ async def build_feed(request: Request, device: dict, settings: Settings, now_utc
     ctx = Ctx(request, device["ownerSub"], now)
     presets = await asyncio.gather(*(preset_screen(ctx, s) for s in screens if s.get("type") in PRESETS))
     if not for_sleep:  # only the sleep screen draws these; the reader has little RAM
-        presets = [{k: v for k, v in p.items() if k != "agenda"} for p in presets]
+        presets = [{k: v for k, v in p.items() if k not in ("agenda", "stat")} for p in presets]
     built = iter(presets)
     return {
         "v": 1,
@@ -99,7 +99,7 @@ def with_app(screen: dict) -> dict:
 
 
 def sleep_on(device: dict) -> bool:
-    return sleep_settings(device)["enabled"] and bool(sleep_screen_indexes(device))
+    return sleep_settings(device)["enabled"] and bool(sleep_screen_indexes(device) or custom_widgets(device))
 
 
 # --- data screens ---------------------------------------------------------------

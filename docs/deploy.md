@@ -72,6 +72,7 @@ npm run dev
 | `GET /api/device/pair/{pairingId}` + `X-Pair-Secret` | lector | `{status:"pending"}` hasta que alguien escribe el código en la web; luego, **una sola vez**, `{status:"paired", deviceId, token}`. |
 | `GET /api/device/feed` + `Authorization: Bearer <token>` (opcional `X-Firmware`, `X-Battery`) | lector | Feed v1: `{v, serverTime, refreshMinutes, device, screens:[{type, title, lines[]}]}` |
 | `GET /api/device/sleep-image` + token (opcional `?battery=`, `If-None-Match`) | lector | Imagen de reposo de 1 bit (`backend/app/sleep.py`); `X-Refresh-Seconds` dice cuándo volver (el intervalo elegido, o antes si empieza o termina una reunión). |
+| `GET /api/devices/{id}/sleep-design`, `POST …/sleep-draft` `{widgets}` | web (Auth0) | Diseñador del reposo: diseño guardado, catálogo y plantillas; y cada widget dibujado con datos reales sin guardar (`backend/app/widgets.py`). El diseño se guarda en `settings.sleep.layout`. |
 | `GET /api/devices/{id}/sleep-shown` | web (Auth0) | La última imagen de reposo entregada al lector, tal como la tiene en pantalla. |
 | `GET/PATCH/DELETE /api/devices…`, `POST /api/devices/claim` | web (Auth0) | Gestionar lectores y sus pantallas. |
 | `/api/connections…`, `/api/sources…` | web (Auth0) | Conexiones (Negentropix, MyLife, APIs con clave) y datos (ruta + selección JSON, caché, tamaño máximo). |

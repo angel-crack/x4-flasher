@@ -4,11 +4,13 @@ import secrets
 import zlib
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from ..auth import CurrentPrincipal
+from .. import widgets as designer
 from ..config import Settings, get_settings
 from ..feed import SCREEN_TYPES, build_feed, sleep_on
 from ..presets import PRESETS, clean_options
@@ -100,7 +102,14 @@ class Screen(BaseModel):
         return self
 
 
+class SleepLayout(BaseModel):
+    """The person's own design of the sleep screen; kept while `on` is false."""
+    on: bool = True
+    widgets: list[designer.Widget] = Field(default_factory=list, max_length=designer.MAX_WIDGETS)
+
+
 class SleepSettings(BaseModel):
+    layout: SleepLayout | None = None
     enabled: bool = False
     refreshMinutes: int = DEFAULT_REFRESH_MINUTES
 
@@ -148,7 +157,11 @@ async def update(device_id: str, body: DevicePatch, request: Request, principal:
     if body.name is not None:
         changes["name"] = body.name.strip()
     if body.settings is not None:
-        merged = {**(d.get("settings") or {}), **body.settings.model_dump(exclude_none=True)}
+        before = d.get("settings") or {}
+        merged = {**before, **body.settings.model_dump(exclude_none=True)}
+        # Saving other sleep settings must not lose the design.
+        if "sleep" in merged and "layout" not in merged["sleep"] and (kept := (before.get("sleep") or {}).get("layout")):
+            merged["sleep"]["layout"] = kept
         changes["settings"] = merged
     if changes:
         await request.app.state.db.devices.update_one({"_id": device_id}, {"$set": changes})
@@ -189,6 +202,35 @@ async def sleep_shown(device_id: str, request: Request, principal: CurrentPrinci
             "sentAt": s["sentAt"], "contactAt": s["contactAt"], "nextAt": due, "confirmed": s["confirmed"],
             # One missed wake can be bad luck; after that the reader itself says "Unsync".
             "late": now > due + timedelta(seconds=max(s["refreshSeconds"], 300))}
+
+
+def _now(d: dict, settings: Settings) -> datetime:
+    return datetime.now(ZoneInfo((d.get("settings") or {}).get("timezone") or settings.default_timezone))
+
+
+@router.get("/{device_id}/sleep-design")
+async def sleep_design(device_id: str, request: Request, principal: CurrentPrincipal,
+                       settings: Annotated[Settings, Depends(get_settings)]) -> dict:
+    """All the designer needs to start: the saved design, the widgets there are, and ready-made designs."""
+    d = await owned(request, principal, device_id)
+    layout = ((d.get("settings") or {}).get("sleep") or {}).get("layout") or {}
+    return {"on": bool(layout.get("on")), "widgets": layout.get("widgets") or [], "templates": designer.TEMPLATES,
+            "grid": {"cols": designer.COLS, "rows": designer.ROWS, "cell": designer.CELL},
+            "catalog": await designer.catalog(request, principal.sub, _now(d, settings))}
+
+
+class DraftIn(BaseModel):
+    widgets: list[designer.Widget] = Field(max_length=designer.MAX_WIDGETS)
+
+
+@router.post("/{device_id}/sleep-draft")
+async def sleep_draft(device_id: str, body: DraftIn, request: Request, principal: CurrentPrincipal,
+                      settings: Annotated[Settings, Depends(get_settings)]) -> dict:
+    """Each widget of an unsaved design drawn with the person's data, exactly as the reader would get it."""
+    d = await owned(request, principal, device_id)
+    ws = [w.model_dump(exclude_none=True) for w in body.widgets]
+    data = await designer.load(request, principal.sub, ws, _now(d, settings))
+    return {"pictures": {w["id"]: png_url(designer.draw_safely(w, data)) for w in ws}, "habits": [h["name"] for h in data.habits]}
 
 
 class SleepPreviewIn(BaseModel):
