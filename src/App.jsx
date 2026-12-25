@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   Accordion, AccordionHeader, AccordionItem, AccordionPanel, Badge, Button, Link, MessageBar, MessageBarBody,
-  Menu, MenuItem, MenuList, MenuPopover, MenuTrigger, Tab, TabList, Text, makeStyles, tokens,
+  Menu, MenuItem, MenuList, MenuPopover, MenuTrigger, Tab, TabList, Text, makeStyles, mergeClasses, tokens,
 } from '@fluentui/react-components';
 import { Copy20Regular, PhoneTablet24Filled, Person20Regular, SignOut20Regular } from '@fluentui/react-icons';
 import { useAuth } from './auth.jsx';
@@ -21,9 +21,12 @@ const useStyles = makeStyles({
     position: 'sticky', top: 0, zIndex: 10, backgroundColor: tokens.colorNeutralBackground1,
     borderBottom: `1px solid ${tokens.colorNeutralStroke2}`,
   },
-  headerInner: { maxWidth: '920px', margin: '0 auto', padding: '12px 20px', display: 'flex', alignItems: 'center', gap: '12px' },
+  headerInner: { maxWidth: '920px', margin: '0 auto', padding: '12px 20px', display: 'flex', alignItems: 'center', gap: '12px', '@media (max-width: 720px)': { padding: '8px 12px', gap: '6px' } },
   brand: { display: 'flex', flexDirection: 'column', lineHeight: 1.2 },
-  nav: { flex: 1, display: 'flex', justifyContent: 'center' },
+  nav: { flex: 1, display: 'flex', justifyContent: 'center', '@media (max-width: 720px)': { justifyContent: 'flex-start' } },
+  // What a phone's header has no room for (USB does not work there either).
+  wide: { '@media (max-width: 720px)': { display: 'none' } },
+  nowrap: { whiteSpace: 'nowrap', flexShrink: 0 },
   logo: { color: tokens.colorBrandForeground1 },
   main: { maxWidth: '920px', margin: '0 auto', padding: '24px 20px', display: 'flex', flexDirection: 'column', gap: '16px' },
   muted: { color: tokens.colorNeutralForeground3 },
@@ -49,7 +52,7 @@ export default function App() {
           <PhoneTablet24Filled className={s.logo} />
           <div className={s.brand}>
             <Text weight="semibold" size={400}>eink</Text>
-            <Text size={200} className={s.muted}>Tu Xteink X4 Pro · negentropix.app</Text>
+            <Text size={200} className={mergeClasses(s.muted, s.wide)}>Tu Xteink X4 Pro · negentropix.app</Text>
           </div>
           <div className={s.nav}>
             <TabList selectedValue={page} onTabSelect={(_, d) => go(d.value)}>
@@ -57,7 +60,7 @@ export default function App() {
               <Tab value="devices">Lectores</Tab>
             </TabList>
           </div>
-          <Badge appearance={f.connected ? 'filled' : 'outline'} color={f.connected ? 'success' : 'informative'}>
+          <Badge className={mergeClasses(s.nowrap, s.wide)} appearance={f.connected ? 'filled' : 'outline'} color={f.connected ? 'success' : 'informative'}>
             {f.connected ? `USB · ${f.device.info.chip}` : f.monitorOpen ? 'Monitor abierto' : 'USB sin conectar'}
           </Badge>
           <UserMenu />
@@ -117,13 +120,14 @@ function ErrorDialog({ f }) {
 }
 
 function UserMenu() {
+  const s = useStyles();
   const auth = useAuth();
   if (!auth.available || auth.loading) return null;
   if (!auth.signedIn) return <Button appearance="subtle" icon={<Person20Regular />} onClick={auth.login}>Entrar</Button>;
   return (
     <Menu>
       <MenuTrigger disableButtonEnhancement>
-        <Button appearance="subtle" icon={<Person20Regular />}>{auth.user?.name}{auth.dev ? ' (dev)' : ''}</Button>
+        <Button appearance="subtle" icon={<Person20Regular />} aria-label={`Cuenta: ${auth.user?.name}`}><span className={s.wide}>{auth.user?.name}{auth.dev ? ' (dev)' : ''}</span></Button>
       </MenuTrigger>
       <MenuPopover>
         <MenuList>

@@ -15,13 +15,12 @@ import hashlib
 import io
 import zlib
 from datetime import datetime
-from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from PIL import Image, ImageDraw, ImageFont
 
 from . import agenda, habits, widgets
-from .drawing import fit as _fit, font, text_line
+from .drawing import FONTS, fit as _fit, font, text_line
 
 WIDTH, HEIGHT = 480, 800
 FORMAT = "1bpp-msb-480x800"
@@ -32,7 +31,8 @@ DEFAULT_REFRESH_MINUTES = 5
 MARGIN = 22
 VIEWS = {"agenda": agenda, "habits": habits}  # blocks drawn as more than lines of text
 FOOT_H = 34
-UBUNTU = Path(__file__).parent / "fonts" / "Ubuntu-Regular.ttf"  # the reader's own UI font
+
+
 def sleep_settings(device: dict) -> dict:
     s = (device.get("settings") or {}).get("sleep") or {}
     minutes = s.get("refreshMinutes") if s.get("refreshMinutes") in REFRESH_CHOICES else DEFAULT_REFRESH_MINUTES
@@ -134,7 +134,7 @@ def reader_footer(img: Image.Image, via: str, battery: int | None) -> Image.Imag
     text = "Synced · BT" if via == "bluetooth" else "Synced · Wi-Fi"
     if battery is not None:
         text += f"  ·  batería {battery}%"
-    f = ImageFont.truetype(str(UBUNTU), 10 * 150 / 72)  # 10 pt at 150 dpi, like the firmware's
+    f = ImageFont.truetype(str(FONTS[False]), 10 * 150 / 72)  # 10 pt at 150 dpi, like the firmware's
     draw.text(((WIDTH - draw.textlength(text, font=f)) // 2, HEIGHT - band + 6), text, font=f, fill=0)
     return out
 

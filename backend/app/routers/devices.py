@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from ..auth import CurrentPrincipal
-from .. import widgets as designer
+from .. import pages, widgets as designer
 from ..config import Settings, get_settings
 from ..feed import SCREEN_TYPES, build_feed, sleep_on
 from ..presets import PRESETS, clean_options
@@ -197,16 +197,19 @@ async def sleep_shown(device_id: str, request: Request, principal: CurrentPrinci
     """What the reader has on its panel while it sleeps: the last picture it was given, not a
     new drawing. `live: false` = it hasn't asked for one yet, so this is how it would look."""
     d = await owned(request, principal, device_id)
+    layout = ((d.get("settings") or {}).get("sleep") or {}).get("layout") or {}
+    design = await request.app.state.db.sleepDesigns.find_one({"_id": layout.get("designId"), "ownerSub": principal.sub}, {"name": 1}) if layout.get("on") else None
+    about = {"design": (design or {}).get("name"), "custom": bool(layout.get("on"))}
     if not sleep_on(d):
-        return {"on": False}
+        return {"on": False, **about}
     now = datetime.now(UTC)
     s = await request.app.state.db.sleepShown.find_one({"_id": device_id})
     if not s:
         pic = await sleep_picture(request, d, settings, now, d.get("battery"), preview=True)
-        return {"on": True, "live": False, "png": pic["png"], "rotation": pic.get("rotation", 0)}
+        return {"on": True, **about, "live": False, "png": pic["png"], "rotation": pic.get("rotation", 0)}
     img = from_bits(zlib.decompress(s["bits"]))
     due = s["contactAt"] + timedelta(seconds=s["refreshSeconds"])
-    return {"on": True, "live": True, "png": png_url(designer.turn(reader_footer(img, s["via"], s["battery"]), s.get("rotation", 0))), "rotation": s.get("rotation", 0), "via": s["via"],
+    return {"on": True, **about, "live": True, "png": png_url(designer.turn(reader_footer(img, s["via"], s["battery"]), s.get("rotation", 0))), "rotation": s.get("rotation", 0), "via": s["via"],
             "sentAt": s["sentAt"], "contactAt": s["contactAt"], "nextAt": due, "confirmed": s["confirmed"],
             # One missed wake can be bad luck; after that the reader itself says "Unsync".
             "late": now > due + timedelta(seconds=max(s["refreshSeconds"], 300))}
@@ -276,6 +279,22 @@ async def sleep_draft(device_id: str, body: DraftIn, request: Request, principal
     ws = [w.model_dump(exclude_none=True) for w in body.widgets]
     data = await designer.load(request, principal.sub, ws, _now(d, settings))
     return {"pictures": {w["id"]: png_url(designer.draw_safely(w, data)) for w in ws}, "habits": [h["name"] for h in data.habits]}
+
+
+class PageIn(BaseModel):
+    screen: Screen
+    page: int = Field(default=1, ge=1, le=20)
+    total: int = Field(default=1, ge=1, le=20)
+
+
+@router.post("/{device_id}/page-preview")
+async def page_preview(device_id: str, body: PageIn, request: Request, principal: CurrentPrincipal,
+                       settings: Annotated[Settings, Depends(get_settings)]) -> dict:
+    """An unsaved page of "Pantallas eink" with today's data, as the reader draws it."""
+    d = await owned(request, principal, device_id)
+    d = {**d, "settings": {**(d.get("settings") or {}), "screens": [body.screen.model_dump(exclude_none=True)]}}
+    feed = await build_feed(request, d, settings, datetime.now(UTC))
+    return {"png": png_url(pages.render(feed["screens"][0], body.page, body.total))}
 
 
 class SleepPreviewIn(BaseModel):

@@ -17,7 +17,7 @@ from PIL import Image, ImageDraw
 from pydantic import BaseModel, Field, model_validator
 
 from . import agenda, habits
-from .drawing import fit, font, text_line
+from .drawing import fit, font, plain, text_line
 
 log = logging.getLogger(__name__)
 
@@ -298,7 +298,10 @@ def _stat(d, box, value: str, label: str, note: str, f) -> None:
     d.text((cx, y), value, font=big, fill=0, anchor="ma")
     y += big.size + 6
     for t in under:
-        d.text((cx, y), fit(d, t, f, x1 - x0), font=f, fill=0, anchor="ma")
+        small = f.size  # a smaller label beats a cut one
+        while small > 12 and d.textlength(t, font=font(small)) > x1 - x0:
+            small -= 1
+        d.text((cx, y), fit(d, t, font(small), x1 - x0), font=font(small), fill=0, anchor="ma")
         y += f.size + 4
 
 
@@ -345,9 +348,21 @@ def _habits(d, w, data: Data, box, f) -> None:
         _rings(d, items, box, f)
 
 
+def _two_lines(d, text: str, f, width: int) -> list[str]:
+    first, *rest = plain(text).split() or [""]
+    while rest and d.textlength(f"{first} {rest[0]}", font=f) <= width:
+        first += " " + rest.pop(0)
+    return [first, " ".join(rest)] if rest else [first]
+
+
 def _rings(d, items: list[dict], box, f) -> None:
     x0, x1, y, end = box
-    W, H, n, name_h = x1 - x0, end - y, len(items), f.size + 3
+    W, H, n = x1 - x0, end - y, len(items)
+    # Long names go on two smaller lines when the rings share one row.
+    two = any(d.textlength(plain(i["name"]), font=f) > W / n - 6 for i in items)
+    if two:
+        f = font(max(f.size - 3, 12))
+    name_h = (2 if two else 1) * (f.size + 1) + 2
     # The split in rows and columns that makes the biggest rings.
     best = max(((min(W / c - 10, H / -(-n // c) - name_h - 6), c) for c in range(1, n + 1)), key=lambda t: t[0])
     dia, cols = min(best[0], 96), best[1]
@@ -360,7 +375,8 @@ def _rings(d, items: list[dict], box, f) -> None:
         cx, top = x0 + cw * (k % cols + 0.5), y + ch * (k // cols) + 2
         _ring(d, cx, top + dia / 2, dia / 2, i["pct"], i["done"], font(max(int(dia * 0.24), 11), True))
         if name_h:
-            d.text((cx, top + dia + 2), fit(d, i["name"], f, int(cw - 6)), font=f, fill=0, anchor="ma")
+            for j, part in enumerate(_two_lines(d, i["name"], f, int(cw - 4)) if two else [i["name"]]):
+                d.text((cx, top + dia + 2 + j * (f.size + 1)), fit(d, part, f, int(cw - 4)), font=f, fill=0, anchor="ma")
 
 
 def _week(d, items: list[dict], today, box, f) -> None:

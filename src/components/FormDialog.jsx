@@ -21,7 +21,7 @@ export default function FormDialog({ open, title, fields, initial, submitLabel =
 
   useEffect(() => {
     if (open) { setValues(initial || {}); setError(''); }
-  }, [open, initial]);
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps -- a parent redrawing must not wipe what is being typed
 
   const set = (k, v) => setValues((old) => ({ ...old, [k]: v }));
 
@@ -39,8 +39,9 @@ export default function FormDialog({ open, title, fields, initial, submitLabel =
     }
   };
 
+  if (!open) return null; // fading out would show the next title, or none
   return (
-    <Dialog open={open} onOpenChange={(_, d) => { if (!d.open) onClose(); }}>
+    <Dialog open onOpenChange={(_, d) => { if (!d.open) onClose(); }}>
       <DialogSurface>
         <form onSubmit={submit}>
           <DialogBody>

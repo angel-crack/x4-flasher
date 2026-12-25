@@ -25,6 +25,7 @@ import logging
 from fastapi import Request
 
 from .connectors import ConnectorError, fetch
+from .drawing import plain
 
 log = logging.getLogger(__name__)
 
@@ -47,7 +48,7 @@ MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", 
 # --- small helpers -------------------------------------------------------------------
 
 def clip(text: str, width: int = WIDTH) -> str:
-    text = re.sub(r"\s*[\r\n\t]+\s*", " ", str(text or "")).rstrip()
+    text = re.sub(r"\s*[\r\n\t]+\s*", " ", plain(str(text or ""))).rstrip()
     return text if len(text) <= width else text[: width - 1] + "…"
 
 

@@ -22,8 +22,9 @@ export function useDialog() {
     resolver.current?.(value);
   };
 
-  const element = (
-    <Dialog open={!!dlg} onOpenChange={(_, d) => { if (!d.open) close(false); }}>
+  // Gone at once when answered: left to fade out, it would do so as an empty box.
+  const element = dlg && (
+    <Dialog open onOpenChange={(_, d) => { if (!d.open) close(false); }}>
       <DialogSurface>
         {dlg && (
           <DialogBody>

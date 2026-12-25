@@ -130,8 +130,10 @@ export function Connections({ api, connections, sources, reload, ask, setNotice,
 
   const disconnect = async (c) => {
     if (!await ask({ title: `¿Desconectar ${c.name}?`, body: 'Se borra la autorización guardada. Los dispositivos dejarán de recibir sus datos hasta que la conectes otra vez.', actions: [{ label: 'Cancelar', value: false }, { label: 'Desconectar', appearance: 'primary', value: true }] })) return;
-    await api(`connections/${c.id}/disconnect`, { method: 'POST' });
-    await reload();
+    try {
+      await api(`connections/${c.id}/disconnect`, { method: 'POST' });
+      await reload();
+    } catch (err) { setNotice({ intent: 'error', text: err.message }); }
   };
 
   const remove = async (c) => {
@@ -184,7 +186,7 @@ export function Connections({ api, connections, sources, reload, ask, setNotice,
                 </div>
                 <Text className={s.mono}>{c.baseUrl}</Text>
                 {c.lastError && <Text size={200} style={{ color: tokens.colorPaletteRedForeground1 }}>{c.lastError}</Text>}
-                <Text size={200} className={s.muted}>{used} dato{used === 1 ? '' : 's'} la usan</Text>
+                {used > 0 && <Text size={200} className={s.muted}>{used === 1 ? '1 dato la usa' : `${used} datos la usan`}</Text>}
               </div>
               <div className={s.actions}>
                 {c.kind === 'auth0' && (c.connected
@@ -249,13 +251,15 @@ export function Sources({ api, connections, sources, devices, reload, ask, setNo
 
   const remove = async (x) => {
     if (!await ask({ title: `¿Eliminar ${x.name}?`, body: 'Los dispositivos que lo usan dejarán de recibirlo.', actions: [{ label: 'Cancelar', value: false }, { label: 'Eliminar', appearance: 'primary', value: true }] })) return;
-    await api(`sources/${x.id}`, { method: 'DELETE' });
-    await reload();
+    try {
+      await api(`sources/${x.id}`, { method: 'DELETE' });
+      await reload();
+    } catch (err) { setNotice({ intent: 'error', text: err.message }); }
   };
 
   return (
     <Section icon={<DataUsage24Regular />} title="Datos"
-      description="Cada dato es una llamada a una conexión. Luego, en Pantallas, eliges qué datos muestra cada lector."
+      description="Avanzado: llamadas a una API que puedes poner en un diseño o en una página del lector."
       action={<Button icon={<Add20Regular />} disabled={!connections.length} onClick={() => setEdit({ initial: { connectionId: connections[0]?.id, path: '/', refreshSeconds: 300, maxBytes: 8192 } })}>Añadir</Button>}>
       <div className={s.list}>
         {!sources.length && <Text className={s.muted}>{connections.length ? 'Añade el primer dato.' : 'Primero añade una conexión.'}</Text>}

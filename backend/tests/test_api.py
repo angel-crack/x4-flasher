@@ -110,7 +110,7 @@ def _png_bits(url):
 
 def test_sleep_image(client):
     device, token = pair(client)
-    assert client.get(f"/api/devices/{device['id']}/sleep-shown", headers=ME).json() == {"on": False}
+    assert client.get(f"/api/devices/{device['id']}/sleep-shown", headers=ME).json() == {"on": False, "design": None, "custom": False}
     auth = {"Authorization": f"Bearer {token}"}
     # Off by default: 204, the reader goes back to its normal sleep screen.
     r = client.get("/api/device/sleep-image", headers=auth)
