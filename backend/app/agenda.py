@@ -104,7 +104,7 @@ def agenda_block(screen: dict, now: datetime) -> dict:
     if strip:
         lines.append(f"cinta {step.isoformat()} " + " ".join(_span(s, e) for s, e in on_strip))
     return {"type": screen["type"], "title": screen["title"], "lines": lines or ["Nada en los próximos días."],
-            "view": {"cards": cards, "rows": rows, "strip": strip}}
+            "view": {"kind": "agenda", "cards": cards, "rows": rows, "strip": strip}}
 
 
 # --- drawing ---------------------------------------------------------------------------

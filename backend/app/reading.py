@@ -167,6 +167,11 @@ async def _mylife_habits(ctx: Ctx) -> list[dict]:
 
 async def reading_today(ctx: Ctx, habits: list[dict] | None = None) -> dict | None:
     """{minutes, pages, goal, streak, done}, or None when this person never read on a reader."""
+    return (await _reading(ctx, habits))[0]
+
+
+async def _reading(ctx: Ctx, habits: list[dict] | None) -> tuple[dict | None, dict[date, tuple[int, int]]]:
+    """reading_today, and the days it comes from."""
     db = ctx.request.app.state.db
     if habits is None:
         habits = await _mylife_habits(ctx)
@@ -177,26 +182,36 @@ async def reading_today(ctx: Ctx, habits: list[dict] | None = None) -> dict | No
                                              {"start": 1, "secs": 1, "pages": 1}).to_list(5000)
     if not sessions and not await db.readingSessions.count_documents({"ownerSub": ctx.owner}, limit=1):
         if not any(h.get("templateId") == READING_TEMPLATE for h in habits):
-            return None
+            return None, {}
     days = minutes_by_day(sessions, ctx.tz)
     secs, pages = days.get(today, (0, 0))
     minutes = secs // 60
-    return {"minutes": minutes, "pages": pages, "goal": goal, "streak": streak(days, today, goal), "done": minutes >= goal}
+    return {"minutes": minutes, "pages": pages, "goal": goal, "streak": streak(days, today, goal), "done": minutes >= goal}, days
 
 
 def _fmt(v: float) -> str:
     return str(int(v)) if float(v).is_integer() else f"{v:.1f}"
 
 
-def habit_rows(reading: dict | None, habits: list[dict]) -> list[dict]:
-    """Today's habits, the reading one first and from the reader's own data:
-    [{name, value, target, unit, done, pct, streak}]."""
+def _history(h: dict, target: float) -> list[dict]:
+    """MyLife's recent days (older MyLife servers don't send them) as [{date, done, ratio}]."""
+    build = h.get("direction") != "quit" and target > 0
+    return [{"date": d["date"], "done": bool(d.get("done")), "ratio": float(d.get("value") or 0) / target if build else 0.0}
+            for d in h.get("history") or [] if isinstance(d, dict) and isinstance(d.get("date"), str)]
+
+
+def habit_rows(reading: dict | None, habits: list[dict], days: dict[date, tuple[int, int]] | None = None) -> list[dict]:
+    """Today's habits, the reading one first and from the reader's own data (`days`):
+    [{name, value, target, unit, done, pct, streak[, history]}]."""
     rows = []
     if reading is not None:
         mine = next((h for h in habits if h.get("templateId") == READING_TEMPLATE), None)
         rows.append({"name": (mine or {}).get("name") or f"Leer {reading['goal']} min", "value": reading["minutes"],
                      "target": reading["goal"], "unit": "min", "done": reading["done"], "streak": reading["streak"],
                      "pct": min(100, round(100 * reading["minutes"] / reading["goal"])) if reading["goal"] else 0})
+        if days:
+            goal = reading["goal"] or 1
+            rows[0]["history"] = [{"date": d.isoformat(), "done": secs >= goal * 60, "ratio": secs / 60 / goal} for d, (secs, _) in days.items()]
     for h in habits:
         if h.get("templateId") == READING_TEMPLATE:
             continue
@@ -207,6 +222,8 @@ def habit_rows(reading: dict | None, habits: list[dict]) -> list[dict]:
         rows.append({"name": clip(h.get("name") or "Hábito", 40), "value": value, "target": target, "unit": h.get("unit") or "",
                      "done": done, "streak": int(h.get("streak") or 0), "boolean": h.get("kind") == "boolean",
                      "pct": 100 if done else (0 if quit_ or target <= 0 else min(100, round(100 * value / target)))})
+        if history := _history(h, target):
+            rows[-1]["history"] = history
     return rows
 
 
@@ -224,19 +241,8 @@ def habit_blocks(rows: list[dict]) -> list[dict]:
     return out
 
 
-def habit_lines(rows: list[dict]) -> list[str]:
-    """Lines for the sleep picture: `name  value` (value flush right)."""
-    lines = []
-    for r in rows[:6]:
-        if r.get("boolean"):
-            value = "✓" if r["done"] else "—"
-        else:
-            value = f"{_fmt(r['value'])}/{_fmt(r['target'])} {r['unit']}".rstrip() + (" ✓" if r["done"] else "")
-        lines.append(f"{clip(r['name'], 26)}  {value}")
-    return lines
-
-
 async def today_rows(ctx: Ctx) -> list[dict]:
     habits = await _mylife_habits(ctx)
-    return habit_rows(await reading_today(ctx, habits), habits)
+    reading, days = await _reading(ctx, habits)
+    return habit_rows(reading, habits, days)
 

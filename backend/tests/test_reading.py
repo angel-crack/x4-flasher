@@ -6,7 +6,7 @@ from datetime import date, datetime
 import httpx
 import pytest
 
-from app.reading import habit_blocks, habit_lines, habit_rows, minutes_by_day, streak
+from app.reading import habit_blocks, habit_rows, minutes_by_day, streak
 from tests.test_connections import client, world  # noqa: F401 (fixtures)
 from tests.test_presets import BOG
 
@@ -32,7 +32,7 @@ def test_days_and_streak():
     assert streak(days, date(2026, 12, 8), 30) == 0
 
 
-def test_habit_rows_blocks_lines():
+def test_habit_rows_and_blocks():
     reading = {"minutes": 18, "pages": 12, "goal": 30, "streak": 3, "done": False}
     habits = [
         {"templateId": "negentropix.reading", "name": "Leer 30 min", "target": 30, "value": 10, "unit": "min"},
@@ -47,7 +47,6 @@ def test_habit_rows_blocks_lines():
         {"t": "progress", "label": "Meditar", "pct": 100, "sub": "hecho"},
         {"t": "progress", "label": "Agua", "pct": 38, "sub": "3 de 8 vasos · racha 4 días"},
     ]
-    assert habit_lines(rows) == ["Leer 30 min  18/30 min", "Meditar  ✓", "Agua  3/8 vasos"]
     # No MyLife habits: the reading habit alone, named after the goal.
     assert habit_rows({**reading, "goal": 20, "minutes": 25, "done": True}, [])[0] | {} == {
         "name": "Leer 20 min", "value": 25, "target": 20, "unit": "min", "done": True, "streak": 3, "pct": 100}

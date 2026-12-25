@@ -21,7 +21,7 @@ from zoneinfo import ZoneInfo
 
 from PIL import Image, ImageDraw, ImageFont
 
-from . import agenda
+from . import agenda, habits
 
 WIDTH, HEIGHT = 480, 800
 FORMAT = "1bpp-msb-480x800"
@@ -30,6 +30,7 @@ REFRESH_CHOICES = (5, 15, 30, 60)
 DEFAULT_REFRESH_MINUTES = 5
 
 MARGIN = 22
+VIEWS = {"agenda": agenda, "habits": habits}  # blocks drawn as more than lines of text
 FOOT_H = 34
 UBUNTU = Path(__file__).parent / "fonts" / "Ubuntu-Regular.ttf"  # the reader's own UI font
 # DejaVu comes from the image (fonts-dejavu-core); Arial is a macOS fallback for local dev.
@@ -118,7 +119,7 @@ def render(blocks: list[dict], footer: str) -> Image.Image:
         draw.rectangle((MARGIN, y, WIDTH - MARGIN, y + 1), fill=0)
         y += 8
         if b.get("view"):
-            agenda.draw(draw, b["view"], MARGIN, WIDTH - MARGIN, y, end, font, _fit, body_f)
+            VIEWS[b["view"]["kind"]].draw(draw, b["view"], MARGIN, WIDTH - MARGIN, y, end, font, _fit, body_f)
             y = end + gap
             continue
         lines = [ln for ln in b.get("lines") or []]
@@ -138,18 +139,16 @@ def render(blocks: list[dict], footer: str) -> Image.Image:
 
 
 def _share(blocks: list[dict], fair: int, head: int, body_f, line_h: int) -> list[int]:
-    """Equal room for every block, except that an agenda takes what short blocks leave empty."""
+    """Equal room for every block, except that the drawn ones (agenda, habits) take what
+    the others leave empty."""
+    need = [head + (VIEWS[b["view"]["kind"]].height(b["view"], body_f) if b.get("view")
+                    else sum(line_h if ln.strip() else line_h // 2 for ln in b.get("lines") or [])) for b in blocks]
     spaces = [fair] * len(blocks)
     for i, b in enumerate(blocks):
-        want = head + agenda.height(b["view"], body_f) - fair if b.get("view") else 0
-        for j, other in enumerate(blocks):
-            if want <= 0:
-                break
-            if other.get("view"):
-                continue
-            need = head + sum(line_h if ln.strip() else line_h // 2 for ln in other.get("lines") or [])
-            take = min(want, max(spaces[j] - need, 0))
-            spaces[i], spaces[j], want = spaces[i] + take, spaces[j] - take, want - take
+        for j in range(len(blocks)):
+            take = min(need[i] - spaces[i], spaces[j] - need[j]) if b.get("view") and i != j else 0
+            if take > 0:
+                spaces[i], spaces[j] = spaces[i] + take, spaces[j] - take
     return spaces
 
 
@@ -237,10 +236,10 @@ async def sleep_picture(request, device: dict, settings, now_utc: datetime, batt
     # Today's habits (reading from the reader itself, the rest from MyLife) on top.
     try:
         from .presets import Ctx
-        from .reading import habit_lines, today_rows
+        from .reading import today_rows
         rows = await today_rows(Ctx(request, device["ownerSub"], now))
         if rows:
-            blocks = [{"title": "Hábitos de hoy", "lines": habit_lines(rows)}] + blocks[: MAX_BLOCKS - 1]
+            blocks = [habits.habits_block(rows, now.date())] + blocks[: MAX_BLOCKS - 1]
     except Exception:  # the sleep picture must never fail because of habits
         import logging
         logging.getLogger(__name__).exception("Habits for the sleep picture failed")
