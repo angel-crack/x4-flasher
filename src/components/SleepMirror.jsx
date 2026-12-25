@@ -2,11 +2,12 @@ import { useEffect, useState } from 'react';
 import { Button, Dialog, DialogSurface, DialogTitle, Spinner, Text, makeStyles, tokens } from '@fluentui/react-components';
 import { DesignIdeas20Regular, Library20Regular } from '@fluentui/react-icons';
 import { useApi } from '../auth.jsx';
+import { panelSize } from '../lib/orientation.js';
 
 const useStyles = makeStyles({
   box: { display: 'flex', gap: '20px', flexWrap: 'wrap', alignItems: 'flex-start' },
-  frame: { padding: '10px 10px 22px', backgroundColor: '#4a4a4a', borderRadius: '12px', lineHeight: 0, border: 'none', cursor: 'zoom-in' },
-  img: { display: 'block', width: '240px', height: '400px', mixBlendMode: 'multiply' },
+  frame: { padding: '10px 10px 22px', backgroundColor: '#4a4a4a', borderRadius: '12px', lineHeight: 0, border: 'none', cursor: 'zoom-in', boxSizing: 'border-box', maxWidth: '100%' },
+  img: { display: 'block', width: '100%', height: 'auto', mixBlendMode: 'multiply' },
   // The panel's paper colour, under the black pixels.
   paper: { display: 'block', backgroundColor: '#e9e7e1' },
   info: { display: 'flex', flexDirection: 'column', gap: '6px', flex: '1 1 220px', maxWidth: '420px' },
@@ -14,7 +15,7 @@ const useStyles = makeStyles({
   muted: { color: tokens.colorNeutralForeground3 },
   // Exact size, one image pixel per screen pixel of the reader.
   big: { width: 'fit-content', maxWidth: '96vw', padding: '16px', boxSizing: 'border-box' },
-  bigImg: { display: 'block', width: '480px', maxWidth: '100%', height: 'auto', mixBlendMode: 'multiply' },
+  bigImg: { display: 'block', maxWidth: '100%', height: 'auto', mixBlendMode: 'multiply' },
 });
 
 const hhmm = (iso) => {
@@ -66,7 +67,7 @@ export default function SleepMirror({ device, onDesign, onGallery }) {
   const via = shown.via === 'bluetooth' ? 'Bluetooth' : 'Wi-Fi';
   return (
     <div className={s.box}>
-      <button type="button" className={s.frame} onClick={() => setBig(true)} aria-label="Ver la pantalla de reposo a tamaño real">
+      <button type="button" className={s.frame} style={{ width: panelSize(shown.rotation).w / 2 + 20 }} onClick={() => setBig(true)} aria-label="Ver la pantalla de reposo a tamaño real">
         <span className={s.paper}><img className={s.img} src={shown.png} alt="Lo que muestra el lector en reposo" /></span>
       </button>
       <div className={s.info}>

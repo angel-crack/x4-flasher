@@ -9,11 +9,11 @@ import hashlib
 import json
 
 from fastapi import APIRouter, HTTPException, Request, status
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from ..auth import CurrentPrincipal
 from ..deps import iso, new_id, now
-from ..widgets import MAX_WIDGETS, Widget
+from ..widgets import MAX_WIDGETS, OUTSIDE, Rotation, Widget, check_fit
 
 router = APIRouter(prefix="/api/designs", tags=["designs"])
 
@@ -27,21 +27,28 @@ def _clean(v: str | None) -> str | None:
 class DesignIn(BaseModel):
     name: str = Field(min_length=1, max_length=60)
     category: str = Field(default="", max_length=40)
+    rotation: Rotation = 0
     widgets: list[Widget] = Field(min_length=1, max_length=MAX_WIDGETS)
 
     _tidy = field_validator("name", "category", mode="before")(_clean)
+
+    @model_validator(mode="after")
+    def inside(self) -> "DesignIn":
+        check_fit(self.widgets, self.rotation)
+        return self
 
 
 class DesignPatch(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=60)
     category: str | None = Field(default=None, max_length=40)
+    rotation: Rotation | None = None
     widgets: list[Widget] | None = Field(default=None, min_length=1, max_length=MAX_WIDGETS)
 
     _tidy = field_validator("name", "category", mode="before")(_clean)
 
 
 def public(d: dict) -> dict:
-    return {"id": d["_id"], "name": d["name"], "category": d.get("category", ""), "widgets": d["widgets"], "updatedAt": iso(d.get("updatedAt"))}
+    return {"id": d["_id"], "name": d["name"], "category": d.get("category", ""), "rotation": d.get("rotation", 0), "widgets": d["widgets"], "updatedAt": iso(d.get("updatedAt"))}
 
 
 async def owned_design(request: Request, owner: str, design_id: str) -> dict:
@@ -60,7 +67,7 @@ async def all_designs(request: Request, owner: str) -> list[dict]:
         # The id comes from the content, so two visits at once add it only once.
         key = "dsg_" + hashlib.sha256(json.dumps([dev["_id"], ws], sort_keys=True).encode()).hexdigest()[:16]
         await db.sleepDesigns.update_one({"_id": key}, {"$setOnInsert": {
-            "ownerSub": owner, "name": f"Diseño de {dev.get('name') or 'mi lector'}"[:60], "category": "", "widgets": ws, "createdAt": now(), "updatedAt": now()}}, upsert=True)
+            "ownerSub": owner, "name": f"Diseño de {dev.get('name') or 'mi lector'}"[:60], "category": "", "rotation": dev["settings"]["sleep"]["layout"].get("rotation", 0), "widgets": ws, "createdAt": now(), "updatedAt": now()}}, upsert=True)
         await db.devices.update_one({"_id": dev["_id"], "settings.sleep.layout.widgets": ws}, {"$set": {"settings.sleep.layout.designId": key}})
     return await db.sleepDesigns.find({"ownerSub": owner}).sort([("category", 1), ("name", 1)]).to_list(MAX_DESIGNS * 2)
 
@@ -85,10 +92,16 @@ async def update(design_id: str, body: DesignPatch, request: Request, principal:
     """Changes a design; readers using it get the new widgets on their next wake."""
     d = await owned_design(request, principal.sub, design_id)
     db, changes = request.app.state.db, body.model_dump(exclude_none=True) | {"updatedAt": now()}
+    if "widgets" in changes or "rotation" in changes:
+        full = d | changes
+        try:
+            check_fit([Widget(**w) for w in full["widgets"]], full.get("rotation", 0))
+        except ValueError as e:
+            raise HTTPException(422, OUTSIDE) from e
     await db.sleepDesigns.update_one({"_id": design_id}, {"$set": changes})
-    if "widgets" in changes:
+    if "widgets" in changes or "rotation" in changes:
         await db.devices.update_many({"ownerSub": principal.sub, "settings.sleep.layout.designId": design_id},
-                                     {"$set": {"settings.sleep.layout.widgets": changes["widgets"]}})
+                                     {"$set": {"settings.sleep.layout.widgets": full["widgets"], "settings.sleep.layout.rotation": full.get("rotation", 0)}})
     return public(d | changes)
 
 

@@ -56,13 +56,34 @@ KINDS: dict[str, Kind] = {
 }
 
 
+# How the reader is held: degrees it is turned clockwise from upright. The panel itself
+# never changes (480×800); the design is drawn as it will be read and turned to fit it.
+Rotation = Literal[0, 90, 180, 270]
+OUTSIDE = "Un widget se sale de la pantalla"
+
+
+def grid(rotation: int) -> tuple[int, int]:
+    """(columns, rows) as the person sees them."""
+    return (ROWS, COLS) if rotation in (90, 270) else (COLS, ROWS)
+
+
+def _inside(w: "Widget", rotation: int) -> bool:
+    cols, rows = grid(rotation)
+    return w.x + w.w <= cols and w.y + w.h <= rows
+
+
+def check_fit(ws: list["Widget"], rotation: int) -> None:
+    if not all(_inside(w, rotation) for w in ws):
+        raise ValueError(OUTSIDE)
+
+
 class Widget(BaseModel):
     id: str = Field(min_length=1, max_length=24, pattern=r"^[A-Za-z0-9_-]+$")
     type: str = Field(max_length=20)
     style: str = Field(default="", max_length=20)
-    x: int = Field(ge=0, lt=COLS)
+    x: int = Field(ge=0, lt=ROWS)  # which side is the long one depends on the design: see check_fit
     y: int = Field(ge=0, lt=ROWS)
-    w: int = Field(ge=MIN_W, le=COLS)
+    w: int = Field(ge=MIN_W, le=ROWS)
     h: int = Field(ge=MIN_H, le=ROWS)
     size: Literal["s", "m", "l"] = "m"
     frame: Literal["none", "box", "dark"] = "none"
@@ -77,8 +98,8 @@ class Widget(BaseModel):
     def tidy(self) -> "Widget":
         if self.type not in KINDS:
             raise ValueError(f"unknown widget {self.type}")
-        if self.x + self.w > COLS or self.y + self.h > ROWS:
-            raise ValueError("Un widget se sale de la pantalla")
+        if not any(_inside(self, r) for r in (0, 90)):
+            raise ValueError(OUTSIDE)
         styles = KINDS[self.type].styles
         if self.style not in styles:
             self.style = next(iter(styles))
@@ -113,6 +134,20 @@ TEMPLATES = [
         _w("t1", "habits", "bars", 0, 0, 24, 18),
         _w("t2", "habits", "tracker", 0, 18, 24, 9, header=False),
         _w("t3", "agenda", "next", 0, 27, 24, 11)]},
+    {"name": "Horizontal", "rotation": 270, "widgets": [
+        _w("t1", "date", "line", 0, 0, 20, 2, size="l", header=False),
+        _w("t2", "agenda", "full", 0, 2, 20, 22),
+        _w("t3", "habits", "rings", 20, 0, 18, 8),
+        _w("t4", "tasks", "list", 20, 8, 18, 8, size="s"),
+        _w("t5", "tickets", "list", 20, 16, 18, 8, size="s")]},
+    {"name": "Tablero horizontal", "rotation": 270, "widgets": [
+        _w("t1", "date", "big", 0, 0, 8, 7, frame="dark", header=False),
+        _w("t2", "agenda", "next", 8, 0, 18, 7, header=False),
+        _w("t3", "tickets", "number", 26, 0, 6, 7, frame="box", header=False, size="s"),
+        _w("t4", "tasks", "number", 32, 0, 6, 7, frame="box", header=False, size="s"),
+        _w("t5", "agenda", "strip", 0, 7, 38, 3, header=False),
+        _w("t6", "habits", "bars", 0, 10, 19, 14, size="s"),
+        _w("t7", "tickets", "list", 19, 10, 19, 14, size="s")]},
 ]
 
 
@@ -174,11 +209,23 @@ async def catalog(request, owner: str, now: datetime) -> list[dict]:
 
 # --- drawing ---------------------------------------------------------------------------
 
-def compose(ws: list[dict], data: Data) -> Image.Image:
-    img = Image.new("L", (COLS * CELL, 800), 255)
+_TURN = {90: Image.Transpose.ROTATE_270, 180: Image.Transpose.ROTATE_180, 270: Image.Transpose.ROTATE_90}  # Pillow turns the other way
+
+
+def turn(img: Image.Image, rotation: int) -> Image.Image:
+    """Turned clockwise: the panel as the person sees it, holding the reader that way."""
+    return img.transpose(_TURN[rotation]) if rotation else img
+
+
+def compose(ws: list[dict], data: Data, rotation: int = 0) -> Image.Image:
+    """The whole panel, always 480×800. Its foot is left for the reader's own status band."""
+    cols, rows = grid(rotation)
+    img = Image.new("L", (cols * CELL, rows * CELL), 255)
     for w in ws:
         img.paste(draw_safely(w, data), (w["x"] * CELL, w["y"] * CELL))
-    return img
+    panel = Image.new("L", (COLS * CELL, 800), 255)
+    panel.paste(turn(img, -rotation % 360), (0, 0))
+    return panel
 
 
 def draw_safely(w: dict, data: Data) -> Image.Image:

@@ -7,14 +7,13 @@ import {
   Add20Regular, ArrowClockwise20Regular, ArrowUndo20Regular, Copy20Regular, Delete20Regular, Dismiss20Regular, LayoutColumnTwo20Regular, Library20Regular, Save20Regular,
 } from '@fluentui/react-icons';
 import { useApi } from '../auth.jsx';
+import { ORIENTATIONS, gridOrigin, isWide, panelSize, reflow, turnedGrid } from '../lib/orientation.js';
 import { useDialog } from './useDialog.jsx';
 import { CategoryInput } from './SleepGallery.jsx';
 
 const MIN_W = 4;
 const MIN_H = 2;
 const MAX_WIDGETS = 16;
-const PANEL_W = 480;
-const PANEL_H = 800;
 
 const useStyles = makeStyles({
   surface: { maxWidth: '1080px', width: '96vw', maxHeight: '96vh', height: '96vh', padding: '16px', display: 'flex', flexDirection: 'column', gap: '12px', boxSizing: 'border-box' },
@@ -22,6 +21,7 @@ const useStyles = makeStyles({
   grow: { flex: 1 },
   body: { display: 'flex', gap: '20px', flex: 1, minHeight: 0, '@media (max-width: 760px)': { flexDirection: 'column', overflowY: 'auto' } },
   stage: { flex: '1 1 auto', minWidth: 0, minHeight: 0, display: 'flex', justifyContent: 'center', alignItems: 'flex-start', '@media (max-width: 760px)': { flex: '0 0 auto', height: '66vh' } },
+  stageWide: { '@media (max-width: 760px)': { height: '62vw' } },
   side: { flex: '0 0 300px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '12px', paddingRight: '6px', '@media (max-width: 760px)': { flex: '0 0 auto', overflowY: 'visible' } },
   // The panel's own colours, whatever the web's theme.
   panel: { position: 'relative', backgroundColor: '#e9e7e1', outline: '8px solid #4a4a4a', borderRadius: '2px', margin: '8px', flexShrink: 0, overflow: 'hidden' },
@@ -40,7 +40,8 @@ const useStyles = makeStyles({
   clip: { position: 'absolute', inset: 0, overflow: 'hidden' },
   wait: { position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#333', fontSize: '12px' },
   handle: { position: 'absolute', backgroundColor: '#0f6cbd', border: '2px solid #fff', borderRadius: '50%', width: '16px', height: '16px', boxSizing: 'border-box', touchAction: 'none' },
-  foot: { position: 'absolute', left: 0, right: 0, bottom: 0, borderTop: '1px solid #111', color: '#555', display: 'flex', alignItems: 'center', justifyContent: 'center', boxSizing: 'border-box' },
+  // The reader's band: always the panel's foot, so it turns with it.
+  foot: { position: 'absolute', borderTop: '1px solid #111', transformOrigin: '0 0', whiteSpace: 'nowrap', color: '#555', display: 'flex', alignItems: 'center', justifyContent: 'center', boxSizing: 'border-box' },
   muted: { color: tokens.colorNeutralForeground3 },
   two: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' },
   picks: { display: 'flex', flexDirection: 'column' },
@@ -77,7 +78,8 @@ export default function SleepDesigner({ device, start, sources, onClose, onGalle
   const [info, setInfo] = useState(null); // { catalog, templates, grid, on, designId, designs }
   const [doc, setDoc] = useState({ id: null, name: '', category: '' });
   const [widgets, setWidgets] = useState([]);
-  const [past, setPast] = useState([]);
+  const [rotation, setRotation] = useState(0);
+  const [past, setPast] = useState([]); // { widgets, rotation }
   const [chosen, setChosen] = useState(null);
   const [pics, setPics] = useState({}); // look → PNG
   const [habits, setHabits] = useState([]);
@@ -86,7 +88,7 @@ export default function SleepDesigner({ device, start, sources, onClose, onGalle
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
   const [dirty, setDirty] = useState(false);
-  const [scale, setScale] = useState(0.8);
+  const [room, setRoom] = useState({ w: 420, h: 660 });
   const lastPic = useRef({}); // id → its latest picture, shown while a new one is drawn
 
   useEffect(() => {
@@ -95,6 +97,7 @@ export default function SleepDesigner({ device, start, sources, onClose, onGalle
       const saved = r.designs.find((d) => d.id === (start ? start.designId : r.designId));
       const base = saved || start?.copy || r.templates.find((t) => t.name === start?.template) || r.templates[0];
       setWidgets(base.widgets);
+      setRotation(base.rotation || 0);
       setDoc({ id: saved?.id || null, name: start?.copy ? `${base.name} (copia)`.slice(0, 60) : base.name, category: base.category || '' });
       setDirty(!saved);
     }).catch((e) => setError(e.message));
@@ -105,7 +108,7 @@ export default function SleepDesigner({ device, start, sources, onClose, onGalle
   const stage = useCallback((el) => {
     watcher.current?.disconnect();
     if (!el) return;
-    const fit = () => setScale(clamp(Math.min((el.clientWidth - 20) / PANEL_W, (el.clientHeight - 20) / PANEL_H), 0.4, 1));
+    const fit = () => setRoom({ w: el.clientWidth - 20, h: el.clientHeight - 20 });
     watcher.current = new ResizeObserver(fit);
     watcher.current.observe(el);
     fit();
@@ -141,23 +144,38 @@ export default function SleepDesigner({ device, start, sources, onClose, onGalle
     );
   }
 
-  const { grid } = info;
+  const grid = turnedGrid(info.grid, rotation);
+  const panel = panelSize(rotation);
+  const origin = gridOrigin(info.grid, rotation);
+  const scale = clamp(Math.min(room.w / panel.w, room.h / panel.h), 0.3, 1);
   const cell = grid.cell * scale;
   const kindOf = (w) => info.catalog.find((c) => c.type === w.type);
   const sel = widgets.find((w) => w.id === chosen);
   const clashes = new Set(widgets.filter((a) => widgets.some((b) => a !== b && overlaps(a, b))).map((w) => w.id));
 
-  const change = (next) => {
-    setPast((p) => [...p.slice(-49), widgets]);
+  const change = (next, turned = rotation) => {
+    setPast((p) => [...p.slice(-49), { widgets, rotation }]);
     setWidgets(next);
+    setRotation(turned);
     setError(null);
     setDirty(true);
   };
   const patch = (id, p) => change(widgets.map((w) => (w.id === id ? { ...w, ...p } : w)));
   const undo = () => {
     if (!past.length) return;
-    setWidgets(past[past.length - 1]);
+    setWidgets(past[past.length - 1].widgets);
+    setRotation(past[past.length - 1].rotation);
     setPast(past.slice(0, -1));
+  };
+  const rotate = (to) => {
+    if (to === rotation) return;
+    change(isWide(to) === isWide(rotation) ? widgets : reflow(widgets, info.grid, isWide(to), { w: MIN_W, h: MIN_H }), to);
+  };
+  const useTemplate = (t) => {
+    const to = t.rotation || 0;
+    // Same shape as now: keep the side the person chose.
+    change(t.widgets.map((w) => ({ ...w, id: newId() })), isWide(to) === isWide(rotation) ? rotation : to);
+    setChosen(null);
   };
   const place = (w) => {
     const spot = freePlace(widgets, w.w, w.h, grid);
@@ -194,7 +212,7 @@ export default function SleepDesigner({ device, start, sources, onClose, onGalle
     if (!drag) return;
     const now = widgets.find((w) => w.id === drag.id);
     if (JSON.stringify(now) !== JSON.stringify(drag.from)) {
-      setPast((p) => [...p.slice(-49), drag.before]);
+      setPast((p) => [...p.slice(-49), { widgets: drag.before, rotation }]);
       setDirty(true);
     }
     setDrag(null);
@@ -216,7 +234,7 @@ export default function SleepDesigner({ device, start, sources, onClose, onGalle
     setSaving(true);
     setError(null);
     try {
-      const body = { name: doc.name.trim() || 'Mi diseño', category: doc.category.trim(), widgets };
+      const body = { name: doc.name.trim() || 'Mi diseño', category: doc.category.trim(), rotation, widgets };
       const saved = doc.id
         ? await api(`designs/${doc.id}`, { method: 'PATCH', body })
         : await api('designs', { method: 'POST', body });
@@ -264,7 +282,7 @@ export default function SleepDesigner({ device, start, sources, onClose, onGalle
             <Menu>
               <MenuTrigger disableButtonEnhancement><Button icon={<LayoutColumnTwo20Regular />}>Plantillas</Button></MenuTrigger>
               <MenuPopover><MenuList>
-                {info.templates.map((t) => <MenuItem key={t.name} onClick={() => { change(t.widgets.map((w) => ({ ...w, id: newId() }))); setChosen(null); }}>{t.name}</MenuItem>)}
+                {info.templates.map((t) => <MenuItem key={t.name} onClick={() => useTemplate(t)}>{t.name}</MenuItem>)}
               </MenuList></MenuPopover>
             </Menu>
             <Menu>
@@ -286,8 +304,8 @@ export default function SleepDesigner({ device, start, sources, onClose, onGalle
           {error && <MessageBar intent="error"><MessageBarBody>{error}</MessageBarBody></MessageBar>}
 
           <div className={s.body}>
-            <div className={s.stage} ref={stage}>
-              <div className={mergeClasses(s.panel, s.grid)} style={{ width: PANEL_W * scale, height: PANEL_H * scale, backgroundSize: `${cell}px ${cell}px` }}
+            <div className={mergeClasses(s.stage, isWide(rotation) && s.stageWide)} ref={stage}>
+              <div className={mergeClasses(s.panel, s.grid)} style={{ width: panel.w * scale, height: panel.h * scale, backgroundSize: `${cell}px ${cell}px` }}
                 onPointerDown={() => setChosen(null)}>
                 {widgets.map((w) => {
                   const pic = pics[look(w)];
@@ -298,7 +316,7 @@ export default function SleepDesigner({ device, start, sources, onClose, onGalle
                     <div key={w.id} role="button" tabIndex={0} aria-pressed={active} data-widget={w.type}
                       aria-label={`${w.title || kindOf(w)?.label}. Flechas para mover, Mayús y flechas para cambiar el tamaño`}
                       className={mergeClasses(s.widget, active && s.chosen, clashes.has(w.id) && s.clash, drag?.id === w.id && s.moving)}
-                      style={{ left: w.x * cell, top: w.y * cell, width: w.w * cell, height: w.h * cell }}
+                      style={{ left: origin.x * scale + w.x * cell, top: origin.y * scale + w.y * cell, width: w.w * cell, height: w.h * cell }}
                       onFocus={() => setChosen(w.id)} onKeyDown={(e) => keys(e, w)} {...dragProps(w, 'move')}>
                       <div className={s.clip}>
                         {shown && <img className={s.pic} src={shown.src} alt="" draggable={false} width={shown.w * cell} height={shown.h * cell} />}
@@ -314,7 +332,10 @@ export default function SleepDesigner({ device, start, sources, onClose, onGalle
                     </div>
                   );
                 })}
-                <div className={s.foot} style={{ height: 34 * scale, fontSize: 16 * scale }}>Synced · batería (lo pone el lector)</div>
+                <div className={s.foot} style={{
+                  width: 480 * scale, height: 34 * scale, fontSize: 16 * scale, transform: `rotate(${rotation}deg)`,
+                  left: { 0: 0, 90: 34, 180: 480, 270: 766 }[rotation] * scale, top: { 0: 766, 90: 0, 180: 34, 270: 480 }[rotation] * scale,
+                }}>Synced · batería (lo pone el lector)</div>
               </div>
             </div>
 
@@ -359,6 +380,7 @@ export default function SleepDesigner({ device, start, sources, onClose, onGalle
                 <>
                   <Field label="Nombre del diseño" size="small"><Input maxLength={60} value={doc.name} onChange={(_, d) => rename({ name: d.value })} /></Field>
                   <CategoryInput value={doc.category} known={categories} onChange={(category) => rename({ category })} />
+                  {choice('Orientación', String(rotation), ORIENTATIONS.map((o) => ({ key: String(o.value), label: o.label })), (v) => rotate(Number(v)))}
                   {inUse && <Text size={200} className={s.muted}>«{device.name}» usa este diseño: al guardar, cambia en su próximo despertar.</Text>}
                   <Text weight="semibold">Arrastra los widgets</Text>
                   <Text size={200} className={s.muted}>

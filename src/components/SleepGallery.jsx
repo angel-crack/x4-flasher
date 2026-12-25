@@ -5,6 +5,7 @@ import {
 } from '@fluentui/react-components';
 import { Copy20Regular, Delete20Regular, Dismiss20Regular, Edit20Regular, MoreHorizontal20Regular, Tag20Regular } from '@fluentui/react-icons';
 import { useApi } from '../auth.jsx';
+import { ORIENTATIONS, isWide, panelSize } from '../lib/orientation.js';
 import { useDialog } from './useDialog.jsx';
 
 const IDEAS = ['Trabajo', 'Casa', 'Fin de semana', 'Viaje', 'Lectura'];
@@ -16,10 +17,11 @@ const useStyles = makeStyles({
   grow: { flex: 1 },
   scroll: { overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '18px', paddingRight: '6px' },
   group: { display: 'flex', flexDirection: 'column', gap: '8px' },
-  cards: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(168px, 1fr))', gap: '14px' },
+  cards: { display: 'grid', alignItems: 'start', gridTemplateColumns: 'repeat(auto-fill, minmax(168px, 1fr))', gap: '14px' },
   card: { display: 'flex', flexDirection: 'column', gap: '8px', padding: '10px', borderRadius: '8px', border: `1px solid ${tokens.colorNeutralStroke2}`, minWidth: 0 },
+  wide: { gridColumn: 'span 2', '@media (max-width: 480px)': { gridColumn: 'span 1' } },
   used: { border: `1px solid ${tokens.colorBrandStroke1}` },
-  paper: { display: 'block', width: '100%', aspectRatio: '480 / 800', padding: 0, border: 'none', borderRadius: '3px', overflow: 'hidden', backgroundColor: '#e9e7e1', cursor: 'pointer' },
+  paper: { display: 'block', width: '100%', padding: 0, border: 'none', borderRadius: '3px', overflow: 'hidden', backgroundColor: '#e9e7e1', cursor: 'pointer' },
   img: { display: 'block', width: '100%', height: '100%', mixBlendMode: 'multiply' },
   name: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1, minWidth: 0 },
   line: { display: 'flex', gap: '6px', alignItems: 'center', minWidth: 0 },
@@ -87,8 +89,8 @@ export default function SleepGallery({ device, onEdit, onChanged, onClose }) {
   const categories = [...new Set(designs.map((d) => d.category).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
   const groups = [...categories, ''].map((c) => [c, designs.filter((d) => d.category === c)])
     .filter(([c, l]) => l.length && (filter === null || filter === c));
-  const paper = (src, label, onClick) => (
-    <button type="button" className={s.paper} onClick={onClick} aria-label={label}>{src && <img className={s.img} src={src} alt="" />}</button>
+  const paper = (src, label, onClick, rotation = 0) => (
+    <button type="button" className={s.paper} style={{ aspectRatio: `${panelSize(rotation).w} / ${panelSize(rotation).h}` }} onClick={onClick} aria-label={label}>{src && <img className={s.img} src={src} alt="" />}</button>
   );
 
   return (
@@ -123,8 +125,8 @@ export default function SleepGallery({ device, onEdit, onChanged, onClose }) {
                   {list.map((d) => {
                     const used = info.on && info.designId === d.id;
                     return (
-                      <div key={d.id} className={mergeClasses(s.card, used && s.used)} data-design={d.name}>
-                        {paper(pics.designs[d.id], `Editar ${d.name}`, () => onEdit({ designId: d.id }))}
+                      <div key={d.id} className={mergeClasses(s.card, isWide(d.rotation) && s.wide, used && s.used)} data-design={d.name}>
+                        {paper(pics.designs[d.id], `Editar ${d.name}`, () => onEdit({ designId: d.id }), d.rotation)}
                         <div className={s.line}>
                           <Text weight="semibold" className={s.name} title={d.name}>{d.name}</Text>
                           <Menu>
@@ -137,6 +139,7 @@ export default function SleepGallery({ device, onEdit, onChanged, onClose }) {
                             </MenuList></MenuPopover>
                           </Menu>
                         </div>
+                        {d.rotation > 0 && <Text size={200} className={s.muted}>{ORIENTATIONS.find((o) => o.value === d.rotation)?.label}</Text>}
                         {used ? <Badge appearance="tint" color="success">En uso</Badge>
                           : <Button size="small" disabled={!!busy} onClick={() => use(d)}>{busy === d.id ? 'Un momento…' : 'Usar'}</Button>}
                       </div>
@@ -150,8 +153,8 @@ export default function SleepGallery({ device, onEdit, onChanged, onClose }) {
                 <Text weight="semibold">Nuevo desde una plantilla</Text>
                 <div className={s.cards}>
                   {info.templates.map((t) => (
-                    <div key={t.name} className={s.card}>
-                      {paper(pics.templates[t.name], `Empezar con ${t.name}`, () => onEdit({ template: t.name }))}
+                    <div key={t.name} className={mergeClasses(s.card, isWide(t.rotation) && s.wide)}>
+                      {paper(pics.templates[t.name], `Empezar con ${t.name}`, () => onEdit({ template: t.name }), t.rotation)}
                       <Text weight="semibold" className={s.name}>{t.name}</Text>
                       <Button size="small" onClick={() => onEdit({ template: t.name })}>Empezar con esta</Button>
                     </div>

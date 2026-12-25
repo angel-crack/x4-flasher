@@ -45,6 +45,11 @@ def custom_widgets(device: dict) -> list[dict]:
     return (layout.get("widgets") or []) if layout.get("on") else []
 
 
+def sleep_rotation(device: dict) -> int:
+    """How the reader is held to read its sleep screen (see widgets.Rotation); the automatic one is upright."""
+    return ((device["settings"]["sleep"]["layout"]).get("rotation") or 0) if custom_widgets(device) else 0
+
+
 def sleep_screen_indexes(device: dict) -> list[int]:
     screens = (device.get("settings") or {}).get("screens") or []
     return [i for i, s in enumerate(screens) if s.get("sleep")][:MAX_BLOCKS]
@@ -165,7 +170,8 @@ async def remember_shown(db, device: dict, pic: dict, had_etag: str, *, via: str
         if r.matched_count:
             return
     await db.sleepShown.replace_one({"_id": device["_id"]}, {
-        **seen, "etag": pic["etag"], "bits": zlib.compress(pic["bits"], 9), "sentAt": now, "confirmed": confirmed}, upsert=True)
+        **seen, "etag": pic["etag"], "bits": zlib.compress(pic["bits"], 9), "sentAt": now, "confirmed": confirmed,
+        "rotation": pic.get("rotation", 0)}, upsert=True)
 
 
 def to_bits(img: Image.Image) -> bytes:
@@ -191,12 +197,13 @@ async def sleep_picture(request, device: dict, settings, now_utc: datetime, batt
     if design := custom_widgets(device):
         now = now_utc.astimezone(ZoneInfo(prefs.get("timezone") or settings.default_timezone))
         data = await widgets.load(request, device["ownerSub"], design, now)
-        img = widgets.compose(design, data)
+        rotation = sleep_rotation(device)
+        img = widgets.compose(design, data, rotation)
         ImageDraw.Draw(img).rectangle((0, HEIGHT - FOOT_H, WIDTH, HEIGHT - FOOT_H), fill=0)
         bits = to_bits(img)
-        out = {"etag": "w" + hashlib.sha256(bits).hexdigest()[:24], "count": len(design), "changeAt": data.change_at}
+        out = {"etag": "w" + hashlib.sha256(bits).hexdigest()[:24], "count": len(design), "changeAt": data.change_at, "rotation": rotation}
         if preview:
-            return {**out, "png": png_url(reader_footer(img, (device.get("lastSync") or {}).get("via") or "bluetooth", battery))}
+            return {**out, "png": png_url(widgets.turn(reader_footer(img, (device.get("lastSync") or {}).get("via") or "bluetooth", battery), rotation))}
         return {**out, "bits": bits}
     idx = sleep_screen_indexes(device)
     blocks: list[dict] = []

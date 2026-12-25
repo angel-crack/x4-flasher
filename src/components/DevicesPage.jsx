@@ -479,8 +479,8 @@ function ScreensDialog({ device, types, sources, presets, onClose }) {
                 {sleepPic === 'loading' && <Spinner size="tiny" label="Dibujando la imagen…" />}
                 {sleepPic?.error && <Text size={200}>No se pudo dibujar: {sleepPic.error}</Text>}
                 {typeof sleepPic === 'string' && sleepPic !== 'loading' && (
-                  <img src={sleepPic} alt="Pantalla de reposo" width={240} height={400}
-                    style={{ border: `1px solid ${tokens.colorNeutralStroke1}`, alignSelf: 'flex-start' }} />
+                  <img src={sleepPic} alt="Pantalla de reposo"
+                    style={{ maxWidth: '100%', maxHeight: 400, alignSelf: 'flex-start', border: `1px solid ${tokens.colorNeutralStroke1}`, alignSelf: 'flex-start' }} />
                 )}
               </div>
             </Card>

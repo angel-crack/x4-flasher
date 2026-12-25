@@ -107,7 +107,13 @@ class SleepLayout(BaseModel):
     """The person's own design of the sleep screen; kept while `on` is false."""
     on: bool = True
     designId: str | None = Field(default=None, max_length=40)  # see designs.py
+    rotation: designer.Rotation = 0
     widgets: list[designer.Widget] = Field(default_factory=list, max_length=designer.MAX_WIDGETS)
+
+    @model_validator(mode="after")
+    def inside(self) -> "SleepLayout":
+        designer.check_fit(self.widgets, self.rotation)
+        return self
 
 
 class SleepSettings(BaseModel):
@@ -197,10 +203,10 @@ async def sleep_shown(device_id: str, request: Request, principal: CurrentPrinci
     s = await request.app.state.db.sleepShown.find_one({"_id": device_id})
     if not s:
         pic = await sleep_picture(request, d, settings, now, d.get("battery"), preview=True)
-        return {"on": True, "live": False, "png": pic["png"]}
+        return {"on": True, "live": False, "png": pic["png"], "rotation": pic.get("rotation", 0)}
     img = from_bits(zlib.decompress(s["bits"]))
     due = s["contactAt"] + timedelta(seconds=s["refreshSeconds"])
-    return {"on": True, "live": True, "png": png_url(reader_footer(img, s["via"], s["battery"])), "via": s["via"],
+    return {"on": True, "live": True, "png": png_url(designer.turn(reader_footer(img, s["via"], s["battery"]), s.get("rotation", 0))), "rotation": s.get("rotation", 0), "via": s["via"],
             "sentAt": s["sentAt"], "contactAt": s["contactAt"], "nextAt": due, "confirmed": s["confirmed"],
             # One missed wake can be bad luck; after that the reader itself says "Unsync".
             "late": now > due + timedelta(seconds=max(s["refreshSeconds"], 300))}
@@ -231,10 +237,11 @@ async def sleep_gallery(device_id: str, request: Request, principal: CurrentPrin
     designs = await all_designs(request, principal.sub)
     data = await designer.load(request, principal.sub, [w for x in designs + designer.TEMPLATES for w in x["widgets"]], _now(d, settings))
 
-    def small(ws: list[dict]) -> str:
-        return png_url(designer.compose(ws, data), 2)
+    def small(x: dict) -> str:
+        r = x.get("rotation", 0)
+        return png_url(designer.turn(designer.compose(x["widgets"], data, r), r), 2)
 
-    return {"designs": {x["_id"]: small(x["widgets"]) for x in designs}, "templates": {t["name"]: small(t["widgets"]) for t in designer.TEMPLATES}}
+    return {"designs": {x["_id"]: small(x) for x in designs}, "templates": {t["name"]: small(t) for t in designer.TEMPLATES}}
 
 
 class UseIn(BaseModel):
@@ -249,7 +256,7 @@ async def sleep_use(device_id: str, body: UseIn, request: Request, principal: Cu
     sleep = {"refreshMinutes": DEFAULT_REFRESH_MINUTES, "enabled": False, **((d.get("settings") or {}).get("sleep") or {})}
     if body.designId:
         design = await owned_design(request, principal.sub, body.designId)
-        sleep |= {"enabled": True, "layout": {"on": True, "designId": design["_id"], "widgets": design["widgets"]}}
+        sleep |= {"enabled": True, "layout": {"on": True, "designId": design["_id"], "rotation": design.get("rotation", 0), "widgets": design["widgets"]}}
     elif sleep.get("layout"):
         sleep["layout"] = {**sleep["layout"], "on": False}
     d["settings"] = {**(d.get("settings") or {}), "sleep": sleep}
