@@ -1,5 +1,6 @@
 from app.drawing import font, plain
 from app.pages import render
+from app.presets import clip
 from tests.test_api import ME, client, pair  # noqa: F401 (client is a fixture)
 
 
@@ -7,6 +8,10 @@ def test_plain_drops_what_the_font_cannot_draw():
     assert plain("Padel 🎾") == "Padel" and plain("🎾 Padel") == "Padel"
     assert plain("   Cert 🔒") == "   Cert"  # the indent stays
     assert plain("Listo ✓ – 4 °C…") == "Listo ✓ – 4 °C…"
+
+
+def test_spaces_in_a_title_are_not_a_column():
+    assert clip("   ABA |    Call manager   caído ") == "   ABA | Call manager caído"
 
 
 def test_a_page_never_overflows():

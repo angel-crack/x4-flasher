@@ -49,6 +49,8 @@ MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", 
 
 def clip(text: str, width: int = WIDTH) -> str:
     text = re.sub(r"\s*[\r\n\t]+\s*", " ", plain(str(text or ""))).rstrip()
+    # Two spaces inside a line mean "the rest goes flush right": a title must not do that by accident.
+    text = re.sub(r"(?<=\S)\s{2,}", " ", text)
     return text if len(text) <= width else text[: width - 1] + "…"
 
 
