@@ -3,7 +3,8 @@ import {
   Accordion, AccordionHeader, AccordionItem, AccordionPanel, Badge, Button, Link, MessageBar, MessageBarBody,
   Menu, MenuItem, MenuList, MenuPopover, MenuTrigger, Tab, TabList, Text, makeStyles, mergeClasses, tokens,
 } from '@fluentui/react-components';
-import { Copy20Regular, PhoneTablet24Filled, Person20Regular, SignOut20Regular } from '@fluentui/react-icons';
+import { Copy20Regular, Person20Regular, SignOut20Regular } from '@fluentui/react-icons';
+import { Logo } from './components/Logo.jsx';
 import { useAuth } from './auth.jsx';
 import DevicesPage from './components/DevicesPage.jsx';
 import { useFlasher, serialSupported } from './useFlasher.js';
@@ -27,7 +28,6 @@ const useStyles = makeStyles({
   // What a phone's header has no room for (USB does not work there either).
   wide: { '@media (max-width: 720px)': { display: 'none' } },
   nowrap: { whiteSpace: 'nowrap', flexShrink: 0 },
-  logo: { color: tokens.colorBrandForeground1 },
   main: { maxWidth: '920px', margin: '0 auto', padding: '24px 20px', display: 'flex', flexDirection: 'column', gap: '16px' },
   muted: { color: tokens.colorNeutralForeground3 },
   log: {
@@ -49,7 +49,7 @@ export default function App() {
     <div className={s.page}>
       <header className={s.header}>
         <div className={s.headerInner}>
-          <PhoneTablet24Filled className={s.logo} />
+          <Logo />
           <div className={s.brand}>
             <Text weight="semibold" size={400}>eink</Text>
             <Text size={200} className={mergeClasses(s.muted, s.wide)}>Tu Xteink X4 Pro · negentropix.app</Text>
