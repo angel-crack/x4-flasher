@@ -139,6 +139,31 @@ def minutes_by_day(sessions: list[dict], tz) -> dict[date, tuple[int, int]]:
     return out
 
 
+def by_book(sessions: list[dict], tz) -> list[dict]:
+    """One entry per book (sessions oldest first), the last read first. A book is the reader's
+    document id, which survives renames; its title is the latest one seen."""
+    found: dict[str, dict] = {}
+    for s in sessions:
+        key = s.get("doc") or s.get("title") or ""
+        b = found.setdefault(key, {"id": key, "title": "", "author": "", "secs": 0, "pages": 0, "sessions": 0, "days": set(), "bp": 0, "read": 0, "last": 0})
+        b["title"], b["author"] = s.get("title") or b["title"], s.get("author") or b["author"]
+        b["secs"] += int(s.get("secs") or 0)
+        b["pages"] += int(s.get("pages") or 0)
+        b["sessions"] += 1
+        b["days"].add(datetime.fromtimestamp(int(s["start"]), tz).date())
+        b["bp"] = int(s.get("endBp") or 0)  # where it was left, even after going back
+        b["read"] += max(0, b["bp"] - int(s.get("startBp") or 0))
+        b["last"] = int(s["end"])
+    out = []
+    for b in sorted(found.values(), key=lambda b: -b["last"]):
+        # Time left at this book's own pace; under 2 % read says nothing yet.
+        left = round(b["secs"] / 60 * (10_000 - b["bp"]) / b["read"]) if b["read"] >= 200 and b["bp"] < 9_900 else None
+        out.append({"id": b["id"], "title": b["title"], "author": b["author"], "minutes": b["secs"] // 60, "pages": b["pages"],
+                    "sessions": b["sessions"], "days": len(b["days"]), "pct": b["bp"] // 100, "last": b["last"],
+                    "pagesPerHour": round(b["pages"] * 3600 / b["secs"]) if b["secs"] else 0, "leftMinutes": left})
+    return out
+
+
 def streak(days: dict[date, tuple[int, int]], today: date, goal: int) -> int:
     """Days in a row reaching the goal, up to today (or yesterday while today isn't reached yet)."""
     met = lambda d: days.get(d, (0, 0))[0] >= goal * 60  # noqa: E731

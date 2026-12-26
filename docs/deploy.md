@@ -76,6 +76,7 @@ npm run dev
 | `GET, POST /api/designs`, `PATCH, DELETE /api/designs/{id}` | web (Auth0) | Biblioteca de diseños de reposo, con nombre y categoría (colección `sleepDesigns`, máx. 40). Editar uno en uso actualiza los lectores que lo usan; uno en uso no se borra (409). `rotation` (0, 90, 180, 270) = grados que se gira el lector a la derecha para leerlo; la imagen que recibe es siempre de 480×800. |
 | `POST /api/devices/{id}/sleep-use` `{designId}`, `POST …/sleep-gallery` | web (Auth0) | Poner un diseño en el lector (`null` = pantalla automática) y las miniaturas con datos de hoy. |
 | `POST /api/devices/{id}/page-preview` `{screen, page, total}` | web (Auth0) | Una página de «Pantallas eink» sin guardar, dibujada como la pinta el lector (`backend/app/pages.py`). Todo se dibuja con Ubuntu, la letra del lector (`backend/app/fonts/`); los emojis se quitan. |
+| `GET /api/reading/books` | web (Auth0) | Sección Libros: hoy, minutos por día (30 días) y avance, ritmo y tiempo restante de cada libro, sacados de `readingSessions`. |
 | `GET /api/devices/{id}/sleep-shown` | web (Auth0) | La última imagen de reposo entregada al lector, tal como la tiene en pantalla. |
 | `GET/PATCH/DELETE /api/devices…`, `POST /api/devices/claim` | web (Auth0) | Gestionar lectores y sus pantallas. |
 | `/api/connections…`, `/api/sources…` | web (Auth0) | Conexiones (Negentropix, MyLife, APIs con clave) y datos (ruta + selección JSON, caché, tamaño máximo). |

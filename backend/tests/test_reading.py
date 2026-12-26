@@ -165,3 +165,30 @@ def test_bogota_day_boundary_and_streak():
     # Today (the 5th) not reached yet: the streak still counts yesterday.
     assert streak(days, date(2026, 12, 5), 30) == 1
     assert streak(days, date(2026, 12, 6), 30) == 0
+
+
+def test_by_book():
+    from app.reading import by_book
+
+    def s(doc, start, bp0, bp1, **kw):
+        return {"doc": doc, "title": f"Libro {doc}", "start": start, "end": start + 1800, "secs": 1800, "pages": 30, "startBp": bp0, "endBp": bp1, **kw}
+
+    got = by_book([
+        s("a", ts(2026, 12, 1), 0, 1000),
+        s("b", ts(2026, 12, 2), 9000, 10_000),
+        s("a", ts(2026, 12, 3), 1000, 2000, title="Renombrado"),
+        s("c", ts(2026, 12, 4), 0, 50),
+    ], BOG)
+    assert [b["id"] for b in got] == ["c", "a", "b"]
+    a = got[1]
+    assert (a["title"], a["minutes"], a["sessions"], a["days"], a["pct"], a["pagesPerHour"]) == ("Renombrado", 60, 2, 2, 20, 60)
+    assert a["leftMinutes"] == 240  # 20 % took an hour
+    assert got[0]["leftMinutes"] is None and got[2]["leftMinutes"] is None  # too little read; finished
+    assert by_book([], BOG) == []
+
+
+def test_books_endpoint_is_private(world, client):  # noqa: F811
+    from tests.test_api import ME
+    r = client.get("/api/reading/books", headers=ME)
+    assert r.status_code == 200 and r.json()["books"] == [] and len(r.json()["days"]) == 30
+    assert r.json()["goal"] == 30

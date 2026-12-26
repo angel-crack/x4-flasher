@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   Button, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Field, Input, MessageBar, MessageBarActions,
-  MessageBarBody, Spinner, Text, makeStyles, tokens,
+  MessageBarBody, Spinner, Tab, TabList, Text, makeStyles, tokens,
 } from '@fluentui/react-components';
 import { Add20Regular, Eye20Regular, PersonCircle24Regular, TabletSpeaker24Regular } from '@fluentui/react-icons';
+import ApiExplorer from './ApiExplorer.jsx';
+import BooksSection from './BooksSection.jsx';
 import Section from './Section.jsx';
 import FormDialog from './FormDialog.jsx';
 import ReaderCard from './ReaderCard.jsx';
@@ -33,6 +35,14 @@ const useStyles = makeStyles({
   empty: { display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'space-between' },
 });
 
+// #/devices/<section>
+const SECTIONS = [['ver', 'Ver'], ['libros', 'Libros'], ['conexiones', 'Conexiones'], ['datos', 'Datos']];
+function firstSection() {
+  if (RETURN_PARAMS.get('connected') || RETURN_PARAMS.get('connectError')) return 'conexiones';
+  const name = window.location.hash.split('?')[0].split('/')[2];
+  return SECTIONS.some(([k]) => k === name) ? name : 'ver';
+}
+
 const isTest = (d) => d.model === 'simulado';
 
 export default function DevicesPage() {
@@ -50,6 +60,9 @@ export default function DevicesPage() {
   const [editing, setEditing] = useState(null);
   const [renaming, setRenaming] = useState(null);
   const [designing, setDesigning] = useState(null);
+  const [section, setSection] = useState(firstSection);
+  const [exploring, setExploring] = useState(null);
+  const show = (k) => { setSection(k); setNotice(null); };
   const { ask, element: dialog } = useDialog();
 
   const load = useCallback(async () => {
@@ -72,9 +85,8 @@ export default function DevicesPage() {
     const t = setInterval(() => { if (!document.hidden) api('devices').then(setDevices).catch(() => {}); }, 60000);
     return () => clearInterval(t);
   }, [auth.signedIn, api]);
-  useEffect(() => {
-    if (window.location.hash.includes('?')) window.history.replaceState({}, '', `${window.location.pathname}#/devices`);
-  }, []);
+  // Keeps the address on the section shown (and cleans what Auth0 left in it).
+  useEffect(() => { window.history.replaceState({}, '', `${window.location.pathname}#/devices/${section}`); }, [section]);
 
   if (!auth.available) {
     return (
@@ -126,12 +138,9 @@ export default function DevicesPage() {
 
   return (
     <div className={s.list}>
-      <Section
-        icon={<TabletSpeaker24Regular />}
-        title="Tus lectores"
-        description="Lo que muestra cada X4: dormido, y cuando abres sus páginas."
-        action={<Button appearance="primary" style={{ whiteSpace: 'nowrap' }} icon={<Add20Regular />} onClick={() => setPairOpen(true)}>Emparejar lector</Button>}
-      >
+      <TabList selectedValue={section} onTabSelect={(_, d) => show(d.value)} aria-label="Secciones de Lectores">
+        {SECTIONS.map(([k, label]) => <Tab key={k} value={k}>{label}</Tab>)}
+      </TabList>
         {notice && <MessageBar intent={notice.intent}><MessageBarBody>{notice.text}</MessageBarBody></MessageBar>}
         {error && (
           <MessageBar intent="error">
@@ -139,6 +148,13 @@ export default function DevicesPage() {
             <MessageBarActions><Button size="small" onClick={load}>Reintentar</Button></MessageBarActions>
           </MessageBar>
         )}
+
+      {section === 'ver' && <Section
+        icon={<TabletSpeaker24Regular />}
+        title="Tus lectores"
+        description="Lo que muestra cada X4: dormido, y cuando abres sus páginas."
+        action={<Button appearance="primary" style={{ whiteSpace: 'nowrap' }} icon={<Add20Regular />} onClick={() => setPairOpen(true)}>Emparejar lector</Button>}
+      >
         {devices === null ? !error && <Spinner size="tiny" label="Cargando lectores…" />
           : devices.length === 0 ? (
             <div className={s.empty}>
@@ -159,11 +175,15 @@ export default function DevicesPage() {
             ¿Quieres probar sin tocar tu lector? <Button size="small" appearance="transparent" onClick={simulate}>Crear uno de prueba</Button>
           </Text>
         )}
-      </Section>
+      </Section>}
 
-      <Connections api={api} connections={connections} sources={sources} reload={load} ask={ask} setNotice={setNotice}
-        connectEnabled={!!auth.config?.connectEnabled} justConnected={justConnected} />
-      <Sources api={api} connections={connections} sources={sources} devices={devices || []} reload={load} ask={ask} setNotice={setNotice} />
+      {section === 'libros' && <BooksSection api={api} />}
+      {section === 'conexiones' && <><Connections api={api} connections={connections} sources={sources} reload={load} ask={ask} setNotice={setNotice}
+        connectEnabled={!!auth.config?.connectEnabled} justConnected={justConnected}
+        onExplore={(c) => { setExploring({ id: c.id }); document.getElementById('explorar')?.scrollIntoView({ behavior: 'smooth' }); }} />
+        <div id="explorar"><ApiExplorer api={api} connections={connections} presets={presets} start={exploring}
+          onSaved={async (name) => { await load(); setNotice({ intent: 'success', text: `«${name}» guardado en Datos.` }); }} /></div></>}
+      {section === 'datos' && <Sources api={api} connections={connections} sources={sources} devices={devices || []} reload={load} ask={ask} setNotice={setNotice} />}
 
       {pairOpen && <PairDialog onClose={(changed) => { setPairOpen(false); if (changed) load(); }} />}
       {editing && <ScreensEditor device={editing} sources={sources} presets={presets} onClose={(changed) => { setEditing(null); if (changed) load(); }} />}

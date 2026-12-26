@@ -76,7 +76,7 @@ export default function App() {
         {page === 'devices' ? <DevicesPage /> : (
           <>
             <ConnectCard f={f} />
-            {f.device && <DeviceCard f={f} />}
+            <DeviceCard f={f} />
             <InstallCard f={f} ask={ask} />
             <ToolsCard f={f} ask={ask} />
             <MonitorCard f={f} />

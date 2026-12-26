@@ -22,6 +22,14 @@ const useStyles = makeStyles({
 export default function DeviceCard({ f }) {
   const s = useStyles();
   const d = f.device;
+  // Without a reader the step stays in its place, so the numbers never skip.
+  if (!d) {
+    return (
+      <Section num={2} title="Tu dispositivo" description="Al conectar el lector verás aquí su chip, el firmware instalado y los dos slots.">
+        <Text className={s.muted}>{f.connected || f.busy ? 'Leyendo el lector…' : 'Ningún lector conectado todavía.'}</Text>
+      </Section>
+    );
+  }
   const i = d.info;
   const info = [
     ['Chip', i.description], ['MAC', i.mac], ['Flash', i.flashSize || '?'],

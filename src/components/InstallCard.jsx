@@ -1,17 +1,15 @@
 import { useRef, useState } from 'react';
 import {
-  Badge, Button, Card, Input, MessageBar, MessageBarBody, MessageBarTitle, Radio, RadioGroup, Spinner,
+  Button, Input, MessageBar, MessageBarBody, MessageBarTitle, Spinner,
   Tab, TabList, Text, makeStyles, tokens, mergeClasses,
 } from '@fluentui/react-components';
 import { ArrowDownload20Regular, ArrowUpload24Regular, Flash20Regular } from '@fluentui/react-icons';
+import BuildList from './BuildList.jsx';
 import Section from './Section.jsx';
 import { fmtBytes } from '../lib/format.js';
 
 const useStyles = makeStyles({
   list: { display: 'flex', flexDirection: 'column', gap: '8px' },
-  item: { padding: '10px 14px', cursor: 'pointer', width: '100%', boxSizing: 'border-box' },
-  itemRow: { display: 'flex', alignItems: 'center', gap: '10px' },
-  itemMeta: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' },
   muted: { color: tokens.colorNeutralForeground3 },
   drop: {
     display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px', padding: '28px', cursor: 'pointer', textAlign: 'center',
@@ -89,20 +87,7 @@ export default function InstallCard({ f, ask }) {
                 Todavía no hay builds publicados. Cuando GitHub Actions compile tu firmware aparecerá aquí; mientras, usa la pestaña <em>Archivo .bin</em>.
               </MessageBarBody></MessageBar>
             ) : (
-              <RadioGroup value={selected} onChange={(_, d) => pickBuild(d.value)} className={s.list}>
-                {f.catalog.map((b, i) => (
-                  <Card key={b.file} className={s.item} appearance={selected === b.file ? 'filled-alternative' : 'outline'} onClick={() => pickBuild(b.file)}>
-                    <div className={s.itemRow}>
-                      <Radio value={b.file} />
-                      <div className={s.itemMeta}>
-                        <Text weight="semibold">{b.name} {b.version && <span className={s.muted}>{b.version}</span>}</Text>
-                        <Text size={200} className={s.muted}>{[b.date, b.size && fmtBytes(b.size), b.notes].filter(Boolean).join(' · ')}</Text>
-                      </div>
-                      {i === 0 && <Badge appearance="tint" color="brand">Último</Badge>}
-                    </div>
-                  </Card>
-                ))}
-              </RadioGroup>
+              <BuildList builds={f.catalog} selected={selected} onPick={pickBuild} />
             )
         )}
 

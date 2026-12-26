@@ -63,10 +63,9 @@ export const useConnStyles = makeStyles({
 
 // --- Connections ----------------------------------------------------------------
 
-export function Connections({ api, connections, sources, reload, ask, setNotice, connectEnabled, justConnected }) {
+export function Connections({ api, connections, sources, reload, ask, setNotice, connectEnabled, justConnected, onExplore }) {
   const s = useConnStyles();
   const [edit, setEdit] = useState(null); // {initial, id?}
-  const [test, setTest] = useState(null); // connection
   const [busy, setBusy] = useState(null); // built-in key being connected
   const checked = useRef(false);
 
@@ -192,7 +191,7 @@ export function Connections({ api, connections, sources, reload, ask, setNotice,
                 {c.kind === 'auth0' && (c.connected
                   ? <Tooltip content="Olvidar la autorización" relationship="label"><Button icon={<PlugDisconnected20Regular />} appearance="subtle" onClick={() => disconnect(c)} /></Tooltip>
                   : <Button appearance="primary" icon={<PlugConnected20Regular />} disabled={!connectEnabled} onClick={() => connect(c)}>Conectar</Button>)}
-                <Button icon={<Eye20Regular />} onClick={() => setTest(c)}>Probar</Button>
+                <Button icon={<Eye20Regular />} onClick={() => onExplore(c)}>Explorar</Button>
                 <Tooltip content="Editar" relationship="label"><Button icon={<Edit20Regular />} appearance="subtle" onClick={() => setEdit({ id: c.id, initial: { ...c, secret: '' } })} /></Tooltip>
                 <Tooltip content="Eliminar" relationship="label"><Button icon={<Delete20Regular />} appearance="subtle" onClick={() => remove(c)} /></Tooltip>
               </div>
@@ -202,15 +201,6 @@ export function Connections({ api, connections, sources, reload, ask, setNotice,
       </div>
       <FormDialog open={!!edit} title={edit?.id ? 'Editar conexión' : 'Nueva conexión'} fields={fields} initial={edit?.initial}
         onSubmit={save} onClose={() => setEdit(null)} />
-      <FormDialog open={!!test} title={`Probar ${test?.name || ''}`} submitLabel="Llamar"
-        fields={[{ key: 'path', label: 'Ruta', placeholder: '/api/health', hint: `Se llama a ${test?.baseUrl || ''} + ruta, con tu autorización.` }]}
-        initial={{ path: '/' }}
-        onSubmit={async (v) => {
-          const r = await api(`connections/${test.id}/test`, { method: 'POST', body: { path: v.path || '/' } });
-          setTimeout(() => showJson(ask, s, r.ok ? `HTTP ${r.status}` : 'Falló', r.ok ? r.data : (r.error || r.data)), 0);
-          await reload();
-        }}
-        onClose={() => setTest(null)} />
     </Section>
   );
 }
@@ -245,7 +235,7 @@ export function Sources({ api, connections, sources, devices, reload, ask, setNo
   const preview = async (x) => {
     try {
       const r = await api(`sources/${x.id}/preview`, { method: 'POST' });
-      showJson(ask, s, `Lo que recibe el lector: ${x.name}`, r.ok ? r.screen : r.error);
+      showJson(ask, s, `Lo que recibe el lector: ${x.name}`, r.ok ? r.screen.lines.join('\n') : r.error);
     } catch (err) { setNotice({ intent: 'error', text: err.message }); }
   };
 
@@ -258,11 +248,11 @@ export function Sources({ api, connections, sources, devices, reload, ask, setNo
   };
 
   return (
-    <Section icon={<DataUsage24Regular />} title="Datos"
-      description="Avanzado: llamadas a una API que puedes poner en un diseño o en una página del lector."
+    <Section icon={<DataUsage24Regular />} title="Tus datos"
+      description="Lo que guardaste de tus conexiones. Puedes ponerlo en un diseño de reposo o en una página del lector."
       action={<Button icon={<Add20Regular />} disabled={!connections.length} onClick={() => setEdit({ initial: { connectionId: connections[0]?.id, path: '/', refreshSeconds: 300, maxBytes: 8192 } })}>Añadir</Button>}>
       <div className={s.list}>
-        {!sources.length && <Text className={s.muted}>{connections.length ? 'Añade el primer dato.' : 'Primero añade una conexión.'}</Text>}
+        {!sources.length && <Text className={s.muted}>{connections.length ? 'Todavía no hay ninguno. Ve a Conexiones, explora una y guarda la parte que quieras.' : 'Primero añade una conexión.'}</Text>}
         {sources.map((x) => {
           const users = devices.filter((d) => (d.settings?.screens || []).some((sc) => sc.type === 'data' && sc.sourceId === x.id)).length;
           return (
