@@ -16,7 +16,8 @@ from typing import Literal
 from PIL import Image, ImageDraw
 from pydantic import BaseModel, Field, model_validator
 
-from . import agenda, habits
+from . import agenda, charts, habits
+from .compute import to_table
 from .drawing import fit, font, plain, text_line
 
 log = logging.getLogger(__name__)
@@ -38,6 +39,7 @@ class Kind:
     app: str = ""                   # needs this connection (see presets.APPS)
     preset: str = ""                # its data: a preset, asked for with these options
     options: dict[str, int] = field(default_factory=dict)
+    sizes: dict[str, tuple[int, int]] = field(default_factory=dict)  # by style, when they need another
 
 
 KINDS: dict[str, Kind] = {
@@ -52,7 +54,7 @@ KINDS: dict[str, Kind] = {
     "reading": Kind("Lectura", "Lectura", {"number": "Número", "ring": "Anillo", "bar": "Barra"}, (8, 6)),
     "date": Kind("Fecha", "Fecha", {"big": "Grande", "line": "Una línea", "month": "Mes"}, (8, 6)),
     "text": Kind("Texto", "Nota", {"list": "Texto"}, (12, 5)),
-    "data": Kind("Un dato de tus conexiones", "Dato", {"list": "Lista"}, (12, 7)),
+    "data": Kind("Tus datos", "Dato", charts.STYLES, (12, 7), sizes=charts.SIZES),
 }
 
 
@@ -93,6 +95,14 @@ class Widget(BaseModel):
     sourceId: str | None = Field(default=None, max_length=40)
     days: int = Field(default=1, ge=1, le=3)                        # agenda
     pick: list[str] | None = Field(default=None, max_length=20)     # habits: only these names
+
+    # data: which fields to draw (charts.py picks some when these are missing)
+    labelField: str | None = Field(default=None, max_length=130)
+    valueField: str | None = Field(default=None, max_length=130)
+    goalField: str | None = Field(default=None, max_length=130)
+    goal: float | None = Field(default=None, gt=0, le=1e15)
+    how: Literal["sum", "avg", "max", "min", "first", "last", "count"] | None = None
+    columns: list[str] | None = Field(default=None, max_length=8)
 
     @model_validator(mode="after")
     def tidy(self) -> "Widget":
@@ -203,7 +213,7 @@ async def catalog(request, owner: str, now: datetime) -> list[dict]:
     ctx = Ctx(request, owner, now)
     connected = {a: await ctx.connection(a) is not None for a in APPS}
     return [{"type": t, "label": k.label, "title": k.title, "w": k.size[0], "h": k.size[1],
-             "styles": [{"key": s, "label": n} for s, n in k.styles.items()],
+             "styles": [{"key": s, "label": n, **({"w": k.sizes[s][0], "h": k.sizes[s][1]} if s in k.sizes else {})} for s, n in k.styles.items()],
              "missing": APPS[k.app]["name"] if k.app and not connected[k.app] else None} for t, k in KINDS.items()]
 
 
@@ -239,6 +249,12 @@ def draw_safely(w: dict, data: Data) -> Image.Image:
         return img
 
 
+def _title(w: dict, data: Data) -> str:
+    """A data widget is called like its data."""
+    known = data.sources.get(w.get("sourceId")) if w["type"] == "data" else None
+    return known["name"] if known else KINDS[w["type"]].title
+
+
 def draw_widget(w: dict, data: Data) -> Image.Image:
     W, H = w["w"] * CELL, w["h"] * CELL
     img = Image.new("L", (W, H), 255)
@@ -249,7 +265,7 @@ def draw_widget(w: dict, data: Data) -> Image.Image:
     body_f = font(SIZES[w.get("size", "m")])
     if w.get("header", True):
         f = font(body_f.size + 3, True)
-        d.text((x0, y), fit(d, w.get("title") or KINDS[w["type"]].title, f, x1 - x0), font=f, fill=0)
+        d.text((x0, y), fit(d, w.get("title") or _title(w, data), f, x1 - x0), font=f, fill=0)
         y += f.size + 6
         d.rectangle((x0, y, x1, y + 1), fill=0)
         y += 7
@@ -495,7 +511,13 @@ def _data(d, w, data: Data, box, f) -> None:
     from .feed import data_screen
     if not w.get("sourceId"):
         return _lines(d, box, ["Elige qué dato mostrar."], f)
-    _lines(d, box, data_screen({}, data.sources.get(w["sourceId"]))["lines"], f)
+    result = data.sources.get(w["sourceId"])
+    if not result or not result["ok"] or (w["style"] == "list" and not result.get("fields")):
+        return _lines(d, box, data_screen({}, result)["lines"], f)
+    try:
+        charts.draw(d, w, to_table(result["data"], result.get("fields")), data.now, box, f)
+    except charts.Say as why:
+        _text(d, {"body": str(why)}, data, box, f)
 
 
 DRAW = {t: _preset for t in KINDS} | {

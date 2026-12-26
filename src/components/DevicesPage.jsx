@@ -191,7 +191,8 @@ export default function DevicesPage() {
           onExplore={(c) => { setExploring({ id: c.id }); document.getElementById('explorar')?.scrollIntoView({ behavior: 'smooth' }); }} />
         <div id="explorar"><ApiExplorer api={api} connections={connections.filter((c) => !c.app)} start={exploring} onSaved={saved} /></div>
       </>}
-      {section === 'datos' && <Sources api={api} apps={apps} connections={connections} sources={sources} devices={devices || []} reload={load} ask={ask} setNotice={setNotice} />}
+      {section === 'datos' && <Sources api={api} apps={apps} connections={connections} sources={sources} devices={devices || []} reload={load} ask={ask} setNotice={setNotice}
+        onPlace={(device, add, fresh) => setDesigning({ device, start: { add, fresh } })} />}
 
       {pairOpen && <PairDialog onClose={(changed) => { setPairOpen(false); if (changed) load(); }} />}
       {editing && <ScreensEditor device={editing} sources={sources} presets={presets} onClose={(changed) => { setEditing(null); if (changed) load(); }} />}

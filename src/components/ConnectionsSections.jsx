@@ -3,10 +3,13 @@ import {
   Badge, Button, Text, Tooltip, makeStyles, tokens,
 } from '@fluentui/react-components';
 import {
-  Add20Regular, DataUsage24Regular, Delete20Regular, Edit20Regular, Eye20Regular, PlugConnected24Regular,
+  Add20Regular, Calculator20Regular, DataBarVertical20Regular, DataUsage24Regular, Delete20Regular, Edit20Regular, Eye20Regular, PlugConnected24Regular,
 } from '@fluentui/react-icons';
 import Section from './Section.jsx';
+import Calculator from './Calculator.jsx';
 import FormDialog from './FormDialog.jsx';
+import VisualDialog from './VisualDialog.jsx';
+import { describe } from '../lib/calc.js';
 import { time } from '../lib/format.js';
 
 /**
@@ -107,9 +110,12 @@ function showJson(ask, s, title, data) {
 
 // --- Sources ----------------------------------------------------------------------
 
-export function Sources({ api, apps, connections, sources, devices, reload, ask, setNotice }) {
+export function Sources({ api, apps, connections, sources, devices, reload, ask, setNotice, onPlace }) {
   const s = useConnStyles();
   const [edit, setEdit] = useState(null);
+  const [calc, setCalc] = useState(null); // { edit } or { start }
+  const [look, setLook] = useState(null);
+  const nameOf = (id) => sources.find((x) => x.id === id)?.name || '¿?';
   const connName = (id) => { const c = connections.find((x) => x.id === id); return apps.find((a) => a.key === c?.app)?.name || c?.name || '¿?'; };
 
   const others = useMemo(() => connections.filter((c) => !c.app), [connections]);
@@ -118,12 +124,15 @@ export function Sources({ api, apps, connections, sources, devices, reload, ask,
     { key: 'connectionId', label: 'API', type: 'select', show: byHand, options: others.map((c) => ({ value: c.id, label: c.name })), placeholder: 'Elige una' },
     { key: 'path', label: 'Ruta', required: true, show: byHand, placeholder: '/api/…', hint: 'Se pide con GET a la URL base de la conexión + esta ruta.' },
     { key: 'select', label: 'Quedarse solo con (opcional)', show: byHand, placeholder: '/items', hint: 'JSON Pointer: /items, /items/0/title… Útil para que quepa en el lector.' },
+    { key: 'limit', label: 'Cuántos registros trae', type: 'number', show: (v) => v.limit !== undefined, hint: 'La app pone el máximo.' },
     { key: 'refreshSeconds', label: 'Refrescar cada (segundos)', type: 'number', hint: 'Entre 30 y 86400. Mientras tanto el lector recibe la copia guardada.' },
     { key: 'maxBytes', label: 'Tamaño máximo (bytes)', type: 'number', show: byHand, hint: 'El lector tiene poca memoria: por defecto 8192.' },
   ], [others]);
 
   const save = async (v) => {
-    const body = { name: v.name, connectionId: v.connectionId, path: v.path, select: v.select || '', refreshSeconds: Number(v.refreshSeconds) || 300, maxBytes: Number(v.maxBytes) || 8192, dataset: v.dataset || null, fields: v.fields || [] };
+    // More records need more room; the reader only gets their lines.
+    const path = v.limit === undefined ? v.path : v.path.replace(/([?&]limit=)\d+/, `$1${Math.max(Number(v.limit) || 1, 1)}`);
+    const body = { name: v.name, connectionId: v.connectionId, path, select: v.select || '', refreshSeconds: Number(v.refreshSeconds) || 300, maxBytes: v.dataset ? 65536 : Number(v.maxBytes) || 8192, dataset: v.dataset || null, fields: v.fields || [] };
     if (edit.id) await api(`sources/${edit.id}`, { method: 'PUT', body });
     else await api('sources', { method: 'POST', body });
     await reload();
@@ -146,8 +155,11 @@ export function Sources({ api, apps, connections, sources, devices, reload, ask,
 
   return (
     <Section icon={<DataUsage24Regular />} title="Tus datos"
-      description="Lo que guardaste de tus apps y APIs. Puedes ponerlo en un diseño de reposo o en una página del lector."
-      action={<Button icon={<Add20Regular />} style={{ whiteSpace: 'nowrap' }} disabled={!others.length} onClick={() => setEdit({ initial: { connectionId: others[0]?.id, path: '/', refreshSeconds: 300, maxBytes: 8192 } })}>Añadir a mano</Button>}>
+      description="Lo que guardaste de tus apps y APIs. Haz cálculos con ellos y ponlos como gráficas en la pantalla de reposo, o como texto en una página del lector."
+      action={<div className={s.actions}>
+        <Button appearance="primary" icon={<Calculator20Regular />} style={{ whiteSpace: 'nowrap' }} disabled={!sources.length} onClick={() => setCalc({})}>Nuevo cálculo</Button>
+        {others.length > 0 && <Button icon={<Add20Regular />} style={{ whiteSpace: 'nowrap' }} onClick={() => setEdit({ initial: { connectionId: others[0]?.id, path: '/', refreshSeconds: 300, maxBytes: 8192 } })}>Añadir a mano</Button>}
+      </div>}>
       <div className={s.list}>
         {!sources.length && <Text className={s.muted}>Todavía no hay ninguno. Ve a Conexiones, busca en el catálogo de tus apps y guarda lo que quieras.</Text>}
         {sources.map((x) => {
@@ -156,19 +168,25 @@ export function Sources({ api, apps, connections, sources, devices, reload, ask,
             <div key={x.id} className={s.row}>
               <div className={s.rowMain}>
                 <Text weight="semibold">{x.name}</Text>
-                {x.dataset ? <Text size={200}>{connName(x.connectionId)} · {x.fields.map((f) => f.label).join(', ')}</Text>
+                {x.from ? <Text size={200}>{describe(x, nameOf)}</Text>
+                  : x.dataset ? <Text size={200}>{connName(x.connectionId)} · {x.fields.map((f) => f.label).join(', ')}</Text>
                   : <Text className={s.mono}>{connName(x.connectionId)} · GET {x.path}{x.select ? ` → ${x.select}` : ''}</Text>}
-                <Text size={200} className={s.muted}>Se actualiza cada {time(Math.max(1, Math.round(x.refreshSeconds / 60)))} · en {users} lector{users === 1 ? '' : 'es'}</Text>
+                <Text size={200} className={s.muted}>{x.from ? 'Cálculo' : `Se actualiza cada ${time(Math.max(1, Math.round(x.refreshSeconds / 60)))}`} · en {users} lector{users === 1 ? '' : 'es'}</Text>
               </div>
               <div className={s.actions}>
-                <Button icon={<Eye20Regular />} onClick={() => preview(x)}>Vista previa</Button>
-                <Tooltip content="Editar" relationship="label"><Button icon={<Edit20Regular />} appearance="subtle" onClick={() => setEdit({ id: x.id, initial: x })} /></Tooltip>
+                <Button icon={<DataBarVertical20Regular />} onClick={() => setLook(x)}>Gráfica</Button>
+                <Tooltip content="Hacer un cálculo con esto" relationship="label"><Button icon={<Calculator20Regular />} appearance="subtle" onClick={() => setCalc({ start: x.id })} /></Tooltip>
+                <Tooltip content="Ver como texto" relationship="label"><Button icon={<Eye20Regular />} appearance="subtle" onClick={() => preview(x)} /></Tooltip>
+                <Tooltip content="Editar" relationship="label"><Button icon={<Edit20Regular />} appearance="subtle" onClick={() => (x.from ? setCalc({ edit: x }) : setEdit({ id: x.id, initial: { ...x, limit: x.dataset ? /[?&]limit=(\d+)/.exec(x.path)?.[1] : undefined } }))} /></Tooltip>
                 <Tooltip content="Eliminar" relationship="label"><Button icon={<Delete20Regular />} appearance="subtle" onClick={() => remove(x)} /></Tooltip>
               </div>
             </div>
           );
         })}
       </div>
+      {calc && <Calculator sources={sources} edit={calc.edit} start={calc.start} onClose={() => setCalc(null)}
+        onSaved={async (doc) => { await reload(); setCalc(null); setLook(doc); }} />}
+      {look && <VisualDialog source={look} devices={devices} onClose={() => setLook(null)} onPlace={(...a) => { setLook(null); onPlace(...a); }} />}
       <FormDialog open={!!edit} title={edit?.id ? 'Editar dato' : 'Nuevo dato'} fields={fields} initial={edit?.initial}
         onSubmit={save} onClose={() => setEdit(null)} />
     </Section>

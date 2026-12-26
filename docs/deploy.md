@@ -85,6 +85,8 @@ npm run dev
 | `GET /api/apps`, `PUT /api/apps/{key}` `{on}` | web (Auth0) | Las apps de Negentropix Systems: vienen apagadas. Apagar conserva el permiso, pero no se lee nada de ella. |
 | `GET /api/apps/{key}/catalog`, `POST …/catalog/{id}/preview`, `POST …/catalog/{id}/save` | web (Auth0) | Qué datos ofrece cada app ([catalog.md](catalog.md)), una muestra y guardarlo como dato. |
 | `/api/connections…`, `/api/sources…` | web (Auth0) | APIs de terceros con clave opcional, y datos guardados (ruta + selección JSON, o un conjunto del catálogo con sus campos; caché y tamaño máximo). |
+| `POST /api/sources/compute`, `POST /api/sources/derived`, `PUT /api/sources/derived/{id}` | web (Auth0) | Datos calculados: `{source, steps}` con pasos `filter`, `calc`, `group`, `sort`, `limit` y `join` (`backend/app/compute.py`). No se guarda el resultado: se calcula con los datos de cada momento. |
+| `GET /api/sources/{id}/fields`, `POST /api/sources/{id}/picture` | web (Auth0) | Qué campos tiene un dato, y ese dato dibujado como lo hará el lector (`backend/app/charts.py`). |
 
 Una pantalla `{"type": "data", "sourceId": "src_…", "title"?}` muestra un dato: en el feed llega con `lines` (texto listo para dibujar) y además `data` (el JSON) o `error`. Cada dato se guarda en caché según su *Refrescar cada*, así el lector puede preguntar seguido sin cargar tus apps.
 

@@ -20,6 +20,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import Request
 
+from .compute import Table, day, inputs_of, run, to_table
 from .config import Settings, get_settings
 from .connectors import ConnectorError, fetch, select
 from .presets import APPS, PRESETS, TITLE_WIDTH, Ctx, clip, money, preset_screen
@@ -120,7 +121,8 @@ def data_screen(screen: dict, result: dict | None) -> dict:
     if result["ok"]:
         fields = result.get("fields")
         out["lines"] = field_lines(result["data"], fields) if fields else to_lines(result["data"])
-        out["data"] = result["data"]
+        if not result.get("derived"):  # its lines are enough for the reader
+            out["data"] = result["data"]
     else:
         out["lines"] = ["No se pudo actualizar:", result["error"]]
         out["error"] = result["error"]
@@ -144,6 +146,9 @@ def format_value(value: object, kind: str, now: datetime) -> str:
             return f"{hours} h {minutes} min" if hours and minutes else f"{hours} h" if hours else f"{minutes} min"
         text = f"{value:,.2f}".rstrip("0").rstrip(".").replace(",", " ").replace(".", ",").replace(" ", ".")
         return f"{text} %" if kind == "percent" else text
+    if kind == "month":
+        when = day(value, now.tzinfo)
+        return f"{MONTHS[when.month - 1]}{f' {when.year}' if when.year != now.year else ''}" if when else str(value)
     if kind in ("date", "datetime"):
         try:
             when = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
@@ -151,10 +156,10 @@ def format_value(value: object, kind: str, now: datetime) -> str:
             return str(value)
         if when.tzinfo:
             when = when.astimezone(now.tzinfo)
-        day = "hoy" if when.date() == now.date() else "mañana" if when.date() == now.date() + timedelta(days=1) else f"{when.day} {MONTHS[when.month - 1]}"
+        name = "hoy" if when.date() == now.date() else "mañana" if when.date() == now.date() + timedelta(days=1) else f"{when.day} {MONTHS[when.month - 1]}"
         if when.date().year != now.year:
-            day += f" {when.year}"
-        return day if kind == "date" else f"{when:%H:%M}" if day == "hoy" else f"{day} {when:%H:%M}"
+            name += f" {when.year}"
+        return name if kind == "date" else f"{when:%H:%M}" if name == "hoy" else f"{name} {when:%H:%M}"
     return str(value)
 
 
@@ -220,8 +225,53 @@ def to_lines(data: object) -> list[str]:
     return lines[:MAX_LINES]
 
 
-async def source_data(request: Request, source: dict, *, force: bool = False) -> dict:
-    """{id, name, ok, status?, data?, error?, fetchedAt}, cached for refreshSeconds."""
+MAX_DEPTH = 4  # data made from data made from data…
+
+
+async def source_data(request: Request, source: dict, *, force: bool = False, depth: int = 0) -> dict:
+    """{id, name, ok, status?, data?, fields?, error?, fetchedAt}. Asked for once per request, however many things show it."""
+    if source.get("from"):
+        return await _derived(request, source, force, depth)
+    asked = request.scope.setdefault("sourceData", {})
+    key = (source["_id"], source.get("rev"))
+    if key not in asked:
+        asked[key] = asyncio.ensure_future(_fetched(request, source, force))
+    return await asked[key]
+
+
+async def read_inputs(request: Request, owner: str, ids: list[str], *, force: bool = False, depth: int = 0) -> dict[str, dict]:
+    found = await request.app.state.db.sources.find({"_id": {"$in": ids}, "ownerSub": owner}).to_list(len(ids))
+    return {r["id"]: r for r in await asyncio.gather(*(source_data(request, s, force=force, depth=depth) for s in found))}
+
+
+def calculate(source_id: str, steps: list[dict], inputs: dict[str, dict], now: datetime) -> tuple[Table | None, list, tuple[int | None, str] | None]:
+    """What the steps give, from data already read: (table, fields at each step, what went wrong)."""
+    for i in inputs_of(source_id, steps):
+        if i not in inputs:
+            return None, [], (None, "Uno de los datos que usa ya no existe")
+        if not inputs[i]["ok"]:
+            return None, [], (None, f"«{inputs[i]['name']}»: {inputs[i]['error']}")
+    tables = {i: (r["name"], to_table(r["data"], r.get("fields"))) for i, r in inputs.items()}
+    return run(tables[source_id][1], steps, tables, now)
+
+
+async def _derived(request: Request, source: dict, force: bool, depth: int) -> dict:
+    """A calculated one: nothing is stored, its data are (see compute.py)."""
+    out = {"id": source["_id"], "name": source["name"], "derived": True}
+    if depth >= MAX_DEPTH:
+        return out | {"ok": False, "error": "Demasiados datos encadenados", "fetchedAt": datetime.now(UTC).isoformat()}
+    inputs = await read_inputs(request, source["ownerSub"], inputs_of(source["from"], source["steps"]), force=force, depth=depth + 1)
+    out["fetchedAt"] = min((r["fetchedAt"] for r in inputs.values()), default=datetime.now(UTC).isoformat())
+    now = datetime.now(ZoneInfo(request.app.state.settings.default_timezone))
+    table, _, wrong = calculate(source["from"], source["steps"], inputs, now)
+    if wrong:
+        step, why = wrong
+        return out | {"ok": False, "error": why if step is None else f"Paso {step + 1}: {why}"}
+    return out | {"ok": True, "fields": table.fields, "data": (table.rows[0] if table.rows else {}) if table.record else table.rows}
+
+
+async def _fetched(request: Request, source: dict, force: bool) -> dict:
+    """Cached for refreshSeconds."""
     db = request.app.state.db
     now = datetime.now(UTC)
     if not force:

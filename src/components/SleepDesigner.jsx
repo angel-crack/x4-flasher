@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Badge, Button, Checkbox, Dialog, DialogSurface, DialogTitle, Dropdown, Field, Input, Menu, MenuItem, MenuList, MenuPopover, MenuTrigger,
+  Badge, Button, Checkbox, Dialog, DialogSurface, DialogTitle, Dropdown, Field, Input, Menu, MenuGroup, MenuGroupHeader, MenuItem, MenuList, MenuPopover, MenuTrigger,
   MessageBar, MessageBarBody, Option, Spinner, Switch, Text, Textarea, Tooltip, makeStyles, mergeClasses, tokens,
 } from '@fluentui/react-components';
 import {
@@ -8,6 +8,7 @@ import {
 } from '@fluentui/react-icons';
 import { useApi } from '../auth.jsx';
 import { ORIENTATIONS, gridOrigin, isWide, panelSize, reflow, turnedGrid } from '../lib/orientation.js';
+import DataFields from './DataFields.jsx';
 import { useDialog } from './useDialog.jsx';
 import { CategoryInput } from './SleepGallery.jsx';
 
@@ -69,7 +70,7 @@ function freePlace(widgets, w, h, grid) {
 
 /**
  * Design a sleep screen: drag, resize and restyle widgets drawn by the server with real data.
- * `start`: { designId } or { template } (or { copy: design }); without it, the design the reader uses.
+ * `start`: { designId } or { template } (or { copy: design }, or { add: widget, fresh } to put one in); without it, the design the reader uses.
  */
 export default function SleepDesigner({ device, start, sources, onClose, onGallery }) {
   const s = useStyles();
@@ -89,17 +90,26 @@ export default function SleepDesigner({ device, start, sources, onClose, onGalle
   const [error, setError] = useState(null);
   const [dirty, setDirty] = useState(false);
   const [room, setRoom] = useState({ w: 420, h: 660 });
+  const [fieldsOf, setFieldsOf] = useState({}); // sourceId → its fields
   const lastPic = useRef({}); // id → its latest picture, shown while a new one is drawn
 
   useEffect(() => {
     api(`devices/${device.id}/sleep-design`).then((r) => {
       setInfo(r);
-      const saved = r.designs.find((d) => d.id === (start ? start.designId : r.designId));
-      const base = saved || start?.copy || r.templates.find((t) => t.name === start?.template) || r.templates[0];
-      setWidgets(base.widgets);
+      const saved = r.designs.find((d) => d.id === (start && !start.add ? start.designId : r.designId));
+      const base = start?.fresh ? { widgets: [], name: 'Diseño nuevo' } : saved || start?.copy || r.templates.find((t) => t.name === start?.template) || r.templates[0];
+      if (start?.add) {
+        const free = freePlace(base.widgets, start.add.w, start.add.h, turnedGrid(r.grid, base.rotation || 0));
+        // A hole too small to read anything in is no place: better at its size, on top.
+        const spot = free && free.w * free.h >= start.add.w * start.add.h * 0.4 ? free : null;
+        const id = newId();
+        setWidgets([...base.widgets, { ...start.add, ...spot, id }]);
+        setPast([{ widgets: base.widgets, rotation: base.rotation || 0 }]);
+        setChosen(id);
+      } else setWidgets(base.widgets);
       setRotation(base.rotation || 0);
-      setDoc({ id: saved?.id || null, name: start?.copy ? `${base.name} (copia)`.slice(0, 60) : base.name, category: base.category || '' });
-      setDirty(!saved);
+      setDoc({ id: (!start?.fresh && saved?.id) || null, name: start?.copy ? `${base.name} (copia)`.slice(0, 60) : base.name, category: base.category || '' });
+      setDirty(!saved || !!start?.add);
     }).catch((e) => setError(e.message));
   }, [api, device.id, start]);
 
@@ -135,6 +145,12 @@ export default function SleepDesigner({ device, start, sources, onClose, onGalle
     }, 250);
     return () => { alive = false; clearTimeout(t); setBusy(false); };
   }, [api, device.id, missing, drag]);
+
+  const dataId = widgets.find((w) => w.id === chosen && w.type === 'data')?.sourceId;
+  useEffect(() => {
+    if (!dataId || fieldsOf[dataId]) return;
+    api(`sources/${dataId}/fields`).catch((e) => ({ error: e.message, fields: [] })).then((r) => setFieldsOf((f) => ({ ...f, [dataId]: r })));
+  }, [api, dataId, fieldsOf]);
 
   if (!info) {
     return (
@@ -185,7 +201,7 @@ export default function SleepDesigner({ device, start, sources, onClose, onGalle
     change([...widgets, { ...w, ...spot, id }]);
     setChosen(id);
   };
-  const add = (k) => place({ type: k.type, style: k.styles[0].key, w: k.w, h: k.h, size: 'm', frame: 'none', header: true });
+  const add = (k, st = k.styles[0]) => place({ type: k.type, style: st.key, w: st.w || k.w, h: st.h || k.h, size: 'm', frame: 'none', header: true, ...(k.type === 'data' ? { sourceId: dataId || sources[0]?.id } : {}) });
   const remove = (id) => { change(widgets.filter((w) => w.id !== id)); setChosen(null); };
 
   // --- drag and resize: whole cells, kept inside the panel ---
@@ -288,7 +304,13 @@ export default function SleepDesigner({ device, start, sources, onClose, onGalle
             <Menu>
               <MenuTrigger disableButtonEnhancement><Button icon={<Add20Regular />} disabled={widgets.length >= MAX_WIDGETS}>Añadir</Button></MenuTrigger>
               <MenuPopover><MenuList>
-                {info.catalog.map((k) => <MenuItem key={k.type} disabled={!!k.missing} secondaryContent={k.missing ? `Conecta ${k.missing}` : undefined} onClick={() => add(k)}>{k.label}</MenuItem>)}
+                {info.catalog.filter((k) => k.type !== 'data').map((k) => <MenuItem key={k.type} disabled={!!k.missing} secondaryContent={k.missing ? `Conecta ${k.missing}` : undefined} onClick={() => add(k)}>{k.label}</MenuItem>)}
+                {info.catalog.filter((k) => k.type === 'data').map((k) => (
+                  <MenuGroup key={k.type}>
+                    <MenuGroupHeader>{sources.length ? 'Con tus datos' : 'Con tus datos (guarda uno primero)'}</MenuGroupHeader>
+                    {k.styles.map((st) => <MenuItem key={st.key} disabled={!sources.length} onClick={() => add(k, st)}>{st.label}</MenuItem>)}
+                  </MenuGroup>
+                ))}
               </MenuList></MenuPopover>
             </Menu>
             {inUse
@@ -355,7 +377,7 @@ export default function SleepDesigner({ device, start, sources, onClose, onGalle
                   </div>
                   <Switch label="Mostrar título" checked={sel.header !== false} onChange={(_, d) => patch(sel.id, { header: d.checked })} />
                   {sel.header !== false && (
-                    <Field label="Título" size="small"><Input maxLength={60} placeholder={kindOf(sel)?.title} value={sel.title || ''} onChange={(_, d) => patch(sel.id, { title: d.value || undefined })} /></Field>
+                    <Field label="Título" size="small"><Input maxLength={60} placeholder={sources.find((x) => x.id === sel.sourceId)?.name || kindOf(sel)?.title} value={sel.title || ''} onChange={(_, d) => patch(sel.id, { title: d.value || undefined })} /></Field>
                   )}
                   {sel.type === 'agenda' && choice('Días en la lista', String(sel.days || 1), [{ key: '1', label: 'Hoy' }, { key: '2', label: 'Hoy y mañana' }, { key: '3', label: '3 días' }], (v) => patch(sel.id, { days: Number(v) }))}
                   {sel.type === 'habits' && habits.length > 1 && (
@@ -372,8 +394,9 @@ export default function SleepDesigner({ device, start, sources, onClose, onGalle
                   )}
                   {sel.type === 'text' && <Field label="Texto" size="small"><Textarea rows={5} maxLength={2000} value={sel.body || ''} onChange={(_, d) => patch(sel.id, { body: d.value || undefined })} /></Field>}
                   {sel.type === 'data' && (sources.length
-                    ? choice('Dato', sel.sourceId || '', sources.map((x) => ({ key: x.id, label: x.name })), (v) => patch(sel.id, { sourceId: v }))
+                    ? choice('Dato', sel.sourceId || '', sources.map((x) => ({ key: x.id, label: x.name })), (v) => patch(sel.id, { sourceId: v, labelField: undefined, valueField: undefined, goalField: undefined, columns: undefined }))
                     : <Text size={200}>Primero añade un dato en Lectores → Datos.</Text>)}
+                  {sel.type === 'data' && <DataFields w={sel} info={fieldsOf[sel.sourceId]} onPatch={(p) => patch(sel.id, p)} />}
                   <Text size={200} className={s.muted}>{sel.w * grid.cell} × {sel.h * grid.cell} px. Lo que no cabe se corta: agranda el widget o usa letra más pequeña.</Text>
                 </>
               ) : (

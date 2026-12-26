@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 import {
-  Badge, Button, Checkbox, Dropdown, Field, Input, MessageBar, MessageBarBody, Option, Spinner, Tab, TabList, Text, makeStyles, mergeClasses, tokens,
+  Badge, Button, Checkbox, Dropdown, Field, Input, MessageBar, MessageBarBody, Option, Spinner, Tab, TabList, Text, makeStyles, tokens,
 } from '@fluentui/react-components';
 import { ChevronDown20Regular, ChevronRight20Regular, Library24Regular, Search20Regular } from '@fluentui/react-icons';
 import Section from './Section.jsx';
-import { sayValue } from '../lib/format.js';
+import SampleTable from './SampleTable.jsx';
 
 const useStyles = makeStyles({
   bar: { display: 'flex', gap: '8px', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' },
@@ -23,15 +23,9 @@ const useStyles = makeStyles({
   fields: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))', columnGap: '12px' },
   row: { display: 'flex', gap: '12px', alignItems: 'flex-end', flexWrap: 'wrap' },
   grow: { flex: '1 1 220px', maxWidth: '360px' },
-  scroll: { overflowX: 'auto', borderRadius: tokens.borderRadiusMedium, border: `1px solid ${tokens.colorNeutralStroke2}` },
-  table: { borderCollapse: 'collapse', width: '100%', fontSize: tokens.fontSizeBase200 },
-  cell: { padding: '6px 12px', textAlign: 'left', whiteSpace: 'nowrap', maxWidth: '320px', overflow: 'hidden', textOverflow: 'ellipsis', borderBottom: `1px solid ${tokens.colorNeutralStroke3}` },
-  num: { textAlign: 'right', fontVariantNumeric: 'tabular-nums' },
-  th: { color: tokens.colorNeutralForeground3, fontWeight: tokens.fontWeightRegular },
 });
 
 const TYPE = { text: 'texto', number: 'número', money: 'dinero', percent: 'porcentaje', minutes: 'duración', date: 'fecha', datetime: 'fecha y hora', boolean: 'sí o no' };
-const isNumber = (t) => ['number', 'money', 'percent', 'minutes'].includes(t);
 const fold = (t) => (t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
 /** One dataset opened: its fields, your data right now, and keeping it. */
@@ -93,18 +87,7 @@ function Dataset({ api, app, d, onSaved }) {
         <Text weight="semibold">Tus datos ahora</Text>
         {!data ? <Spinner size="tiny" labelPosition="after" label="Pidiendo…" style={{ justifyContent: 'flex-start' }} />
           : data.error ? <MessageBar intent="error"><MessageBarBody>{data.error}</MessageBarBody></MessageBar>
-            : !data.items.length ? <div><Text className={s.muted}>Nada por ahora.</Text></div>
-              : (
-                <div className={s.scroll} tabIndex={0} role="region" aria-label={`Muestra de ${d.name}`}>
-                  <table className={s.table}>
-                    <thead><tr>{shown.map((f) => <th key={f.key} className={mergeClasses(s.cell, s.th, isNumber(f.type) && s.num)}>{f.label}</th>)}</tr></thead>
-                    <tbody>{data.items.slice(0, 5).map((x, i) => (
-                      <tr key={i}>{shown.map((f) => <td key={f.key} className={mergeClasses(s.cell, isNumber(f.type) && s.num)}>{sayValue(x[f.key], f.type)}</td>)}</tr>
-                    ))}</tbody>
-                  </table>
-                </div>
-              )}
-        {data?.total > 5 && <Text size={200} className={s.muted}>5 de {data.total}</Text>}
+            : <SampleTable label={`Muestra de ${d.name}`} fields={shown} rows={data.items} total={data.total} />}
       </div>
       {error && <MessageBar intent="error"><MessageBarBody>{error}</MessageBarBody></MessageBar>}
       <form className={s.row} onSubmit={(e) => { e.preventDefault(); save(); }}>

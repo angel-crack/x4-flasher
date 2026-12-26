@@ -48,6 +48,7 @@ export function sayValue(v, type) {
     const n = v.toLocaleString('es-CO', { maximumFractionDigits: type === 'money' ? 0 : 2 });
     return type === 'money' ? n.replace(/^(-?)/, '$1$') : type === 'percent' ? `${n} %` : n;
   }
+  if (type === 'month') return new Date(`${v}T12:00`).toLocaleString('es', { month: 'short', year: 'numeric' });
   if (type === 'date') return day(`${v}T12:00`);
   if (type === 'datetime') return new Date(v).toLocaleString('es', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   return String(v);
