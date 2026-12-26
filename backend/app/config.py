@@ -37,6 +37,8 @@ class Settings(BaseSettings):
     allowed_subs: str = ""
 
     # --- Connections to the person's other apps (Negentropix, MyLife, any HTTPS API) ---
+    # Where an app of apps.py lives, if not in production: {"mylife": "http://localhost:8012"}
+    app_urls: dict[str, str] = {}
     # Public origin of this site: the OAuth callback is <public_url>/api/connections/callback.
     public_url: str = "http://localhost:5173"
     # "eink Connections" Regular Web Application in the same Auth0 tenant. It only

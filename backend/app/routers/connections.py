@@ -16,6 +16,7 @@ from fastapi import APIRouter, HTTPException, Request, Response, status
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field, field_validator
 
+from ..apps import app_of
 from ..auth import CurrentPrincipal
 from ..auth0 import Auth0Error, pkce_pair
 from ..connectors import ConnectorError, fetch
@@ -56,7 +57,7 @@ class TestIn(BaseModel):
 
 def public(doc: dict) -> dict:
     return {
-        "id": doc["_id"], "name": doc["name"], "kind": doc["kind"], "baseUrl": doc["baseUrl"],
+        "id": doc["_id"], "app": app_of(doc), "name": doc["name"], "kind": doc["kind"], "baseUrl": doc["baseUrl"],
         "audience": doc.get("audience", ""), "headerName": doc.get("headerName", ""),
         "hasSecret": bool(doc.get("secretSealed")),
         "connected": doc["kind"] == "http" or bool(doc.get("refreshSealed")),
@@ -191,7 +192,7 @@ async def callback(request: Request, state: str = "", code: str = "", error: str
             "accessSealed": box.seal(tokens["access_token"]),
             "accessExpiresAt": now() + timedelta(seconds=int(tokens.get("expires_in", 3600))),
             "connectedAt": now(), "accountEmail": email, "lastError": None,
-        }},
+        }, "$unset": {"off": ""}},
     )
     return _back(connected=pending["connectionId"])
 

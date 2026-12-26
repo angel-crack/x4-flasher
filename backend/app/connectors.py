@@ -100,6 +100,8 @@ async def fetch(conn: dict, path: str, *, db, http: httpx.AsyncClient, auth0: Au
                 settings: Settings, max_bytes: int = MAX_RESPONSE_BYTES, method: str = "GET",
                 json_body: object = None) -> tuple[int, object]:
     """GET (or `method` with a JSON body) base_url + path. Returns (HTTP status, parsed JSON or text)."""
+    if conn.get("off"):
+        raise ConnectorError(f"{conn.get('name', 'La app')} está apagada en Conexiones")
     url = join_url(conn["baseUrl"], path)
     await check_target(url, settings)
     headers = {"Accept": "application/json", "User-Agent": "x4-cloud/1"}

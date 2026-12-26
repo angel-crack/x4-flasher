@@ -144,7 +144,7 @@ def test_tab_and_item_endpoints(client, world):
     assert client.get("/api/device/tab/nope", headers=auth).status_code == 404
 
     tab = client.get("/api/device/tab/trabajo", headers=auth).json()
-    assert tab["sections"] == [] and tab["notice"].startswith("Conecta Negentropix")
+    assert tab["sections"] == [] and tab["notice"].startswith("Enciende Negentropix")
 
     conn = client.post("/api/connections", json={"name": "Negentropix", "kind": "auth0", "baseUrl": "https://neg.example.com",
                                                  "audience": "https://api.negentropix.app"}, headers=ME).json()

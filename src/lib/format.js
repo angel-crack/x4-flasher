@@ -38,3 +38,17 @@ export function download(data, filename) {
 /** 95 → "1 h 35 min" */
 export const time = (min) => (min < 60 ? `${min} min` : `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ''}`);
 export const day = (d) => new Date(d).toLocaleDateString('es', { day: 'numeric', month: 'short' });
+
+/** A field of an app's catalog, as a person reads it. */
+export function sayValue(v, type) {
+  if (v === null || v === undefined || v === '') return '—';
+  if (type === 'boolean') return v ? 'sí' : 'no';
+  if (typeof v === 'number') {
+    if (type === 'minutes') return time(Math.round(v));
+    const n = v.toLocaleString('es-CO', { maximumFractionDigits: type === 'money' ? 0 : 2 });
+    return type === 'money' ? n.replace(/^(-?)/, '$1$') : type === 'percent' ? `${n} %` : n;
+  }
+  if (type === 'date') return day(`${v}T12:00`);
+  if (type === 'datetime') return new Date(v).toLocaleString('es', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  return String(v);
+}

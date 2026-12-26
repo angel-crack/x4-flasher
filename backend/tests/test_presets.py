@@ -203,7 +203,7 @@ def test_presets_in_feed_with_cache_and_errors(client, world):
     assert [x["type"] for x in s] == ["life.balances", "life.debts", "negentropix.tickets", "status"]
     assert s[0]["title"] == "Plata" and s[0]["lines"][0].endswith("$99.000")
     assert s[1]["lines"][0] == "No se pudo actualizar:" and "500" in s[1]["error"]
-    assert "Conecta Negentropix" in s[2]["lines"][1]
+    assert "Enciende Negentropix" in s[2]["lines"][1]
 
     # A second poll within minutes is served from the cache: no new calls to MyLife.
     before = len(life_calls)

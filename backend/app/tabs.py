@@ -392,7 +392,7 @@ async def build_tab(request: Request, device: dict, settings: Settings, now_utc:
     return {
         "v": 1, "tab": tab, "ts": int(now_utc.timestamp()), "updatedAt": ctx.now.strftime("%H:%M"),
         "tenants": tenants, "sections": sections,
-        "notice": f"Conecta {', '.join(APPS[a]['name'] for a in missing)} en eink.negentropix.app" if missing else "",
+        "notice": f"Enciende {', '.join(APPS[a]['name'] for a in missing)} en eink.negentropix.app" if missing else "",
     }
 
 

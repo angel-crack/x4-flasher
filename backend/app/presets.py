@@ -24,6 +24,7 @@ import logging
 
 from fastapi import Request
 
+from .apps import APPS, is_on
 from .connectors import ConnectorError, fetch
 from .drawing import plain
 
@@ -35,12 +36,6 @@ TITLE_WIDTH = 90  # titles: the reader and the pictures cut them to the room the
 PRESET_MAX_BYTES = 8 * 1024 * 1024  # whole collections (tickets with their history) can be big
 CACHE_SECONDS = 300
 ERROR_CACHE_SECONDS = 60
-
-# The person's own apps, found among their connections by API audience.
-APPS = {
-    "negentropix": {"name": "Negentropix", "audience": "https://api.negentropix.app"},
-    "mylife": {"name": "MyLife", "audience": "https://life.negentropix.app"},
-}
 
 DAY_NAMES = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"]
 MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]
@@ -422,7 +417,7 @@ class Ctx:
             docs = await self.request.app.state.db.connections.find({"ownerSub": self.owner, "kind": "auth0"}).to_list(50)
             self._conns = {}
             for key, a in APPS.items():
-                self._conns[key] = next((c for c in docs if c.get("audience") == a["audience"] and c.get("refreshSealed")), None)
+                self._conns[key] = next((c for c in docs if c.get("audience") == a["audience"] and is_on(c)), None)
         return self._conns[app]
 
     async def get(self, app: str, path: str) -> Any:
@@ -435,7 +430,7 @@ class Ctx:
         """One POST through the person's connection (not memoized); (status, body)."""
         conn = await self.connection(app)
         if conn is None:
-            raise ConnectorError(f"Conecta {APPS[app]['name']} en Lectores → Conexiones")
+            raise ConnectorError(f"Enciende {APPS[app]['name']} en Lectores → Conexiones")
         st = self.request.app.state
         return await fetch(conn, path, db=st.db, http=st.http, auth0=st.auth0, box=st.box, settings=st.settings,
                            method="POST", json_body=body)
@@ -443,7 +438,7 @@ class Ctx:
     async def _fetch(self, app: str, path: str) -> Any:
         conn = await self.connection(app)
         if conn is None:
-            raise ConnectorError(f"Conecta {APPS[app]['name']} en Lectores → Conexiones")
+            raise ConnectorError(f"Enciende {APPS[app]['name']} en Lectores → Conexiones")
         st = self.request.app.state
         status, body = await fetch(conn, path, db=st.db, http=st.http, auth0=st.auth0, box=st.box, settings=st.settings,
                                    max_bytes=PRESET_MAX_BYTES)
@@ -560,7 +555,8 @@ async def preset_screen(ctx: Ctx, screen: dict, *, force: bool = False) -> dict:
     readers polling often don't hammer the apps. Errors become one short line."""
     preset = PRESETS[screen["type"]]
     opts = clean_options(preset, screen.get("options"))
-    key = hashlib.sha256(json.dumps([ctx.owner, preset.type, opts, str(ctx.tz), ctx.now.date().isoformat()]).encode()).hexdigest()[:32]
+    on = await ctx.connection(preset.app) is not None  # turning an app off shows at once
+    key = hashlib.sha256(json.dumps([ctx.owner, on, preset.type, opts, str(ctx.tz), ctx.now.date().isoformat()]).encode()).hexdigest()[:32]
     db = ctx.request.app.state.db
     now = datetime.now(UTC)
     if not force:

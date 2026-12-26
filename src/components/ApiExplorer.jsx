@@ -5,13 +5,6 @@ import Section from './Section.jsx';
 import FormDialog from './FormDialog.jsx';
 
 const useStyles = makeStyles({
-  tiles: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: '8px' },
-  tile: {
-    display: 'flex', flexDirection: 'column', gap: '4px', padding: '12px', textAlign: 'left', font: 'inherit', color: 'inherit', cursor: 'pointer',
-    backgroundColor: 'transparent', borderRadius: tokens.borderRadiusMedium, border: `1px solid ${tokens.colorNeutralStroke2}`,
-    ':hover': { backgroundColor: tokens.colorNeutralBackground1Hover },
-    ':focus-visible': { outline: `2px solid ${tokens.colorStrokeFocus2}` },
-  },
   muted: { color: tokens.colorNeutralForeground3 },
   row: { display: 'flex', gap: '8px', alignItems: 'flex-end', flexWrap: 'wrap' },
   grow: { flex: 1, minWidth: '220px' },
@@ -23,7 +16,6 @@ const useStyles = makeStyles({
   fold: { display: 'inline-flex', alignItems: 'center', gap: '4px', padding: 0, border: 'none', background: 'none', font: 'inherit', color: 'inherit', cursor: 'pointer' },
   kids: { paddingLeft: '18px' },
   value: { color: tokens.colorBrandForeground1 },
-  lines: { margin: 0, padding: '12px', whiteSpace: 'pre-wrap', borderRadius: tokens.borderRadiusMedium, backgroundColor: tokens.colorNeutralBackground3, fontSize: '13px', maxHeight: '320px', overflow: 'auto' },
 });
 
 const MANY = 25; // children shown at once
@@ -61,21 +53,18 @@ function Node({ name, value, path, depth, onSave }) {
   );
 }
 
-/** What each connected app can bring: its ready-made contents, and any call of its API to pick a piece from. */
-export default function ApiExplorer({ api, connections, presets, start, onSaved }) {
+/** Any call of a third-party API, to pick a piece from. The own apps have their catalog (DataCatalog.jsx). */
+export default function ApiExplorer({ api, connections, start, onSaved }) {
   const s = useStyles();
-  const usable = connections.filter((c) => c.kind !== 'auth0' || c.connected);
+  const usable = connections;
   const [chosen, setChosen] = useState(start?.id);
   const conn = usable.find((c) => c.id === chosen) || usable[0];
   const [path, setPath] = useState('/');
   const [res, setRes] = useState(null); // { loading } | { error } | { data, path, conn }
-  const [look, setLook] = useState(null); // a ready-made content being shown
   const [save, setSave] = useState(null);
   useEffect(() => { if (start) setChosen(start.id); }, [start]);
 
-  // Ready-made contents belong to an app; the connection is recognised by its address.
-  const ready = conn ? presets.filter((p) => p.connected && conn.baseUrl.includes(p.app === 'mylife' ? 'life.' : 'negentropix.app') && conn.baseUrl.includes('life.') === (p.app === 'mylife')) : [];
-  const pick = (id) => { setChosen(id); setRes(null); setLook(null); setPath('/'); };
+  const pick = (id) => { setChosen(id); setRes(null); setPath('/'); };
 
   const call = useCallback(async () => {
     setRes({ loading: true });
@@ -86,42 +75,14 @@ export default function ApiExplorer({ api, connections, presets, start, onSaved 
     } catch (e) { setRes({ error: e.message }); }
   }, [api, conn, path]);
 
-  const show = async (p) => {
-    setLook({ preset: p });
-    let out;
-    try { out = await api('presets/preview', { method: 'POST', body: { type: p.type } }); } catch (e) { out = { error: e.message, lines: [] }; }
-    setLook((l) => (l?.preset === p ? { preset: p, ...out } : l));
-  };
-
   if (!conn) return null;
   return (
-    <Section icon={<Search24Regular />} title="Qué puedes traer" description="Mira lo que ofrece cada conexión y guarda la parte que te interese como dato.">
+    <Section icon={<Search24Regular />} title="Explorar una API" description="Pide una ruta y guarda la parte de la respuesta que te interese.">
       {usable.length > 1 && (
         <TabList selectedValue={conn.id} onTabSelect={(_, d) => pick(d.value)}>
           {usable.map((c) => <Tab key={c.id} value={c.id}>{c.name}</Tab>)}
         </TabList>
       )}
-      {ready.length > 0 && (
-        <>
-          <Text weight="semibold">Listo para usar</Text>
-          <div className={s.tiles}>
-            {ready.map((p) => (
-              <button key={p.type} type="button" className={s.tile} data-ready={p.type} aria-pressed={look?.preset === p} onClick={() => show(p)}>
-                <Text weight="semibold">{p.label}</Text>
-                <Text size={200} className={s.muted}>{p.description}</Text>
-              </button>
-            ))}
-          </div>
-          {look && (look.lines ? (
-            <>
-              <Text weight="semibold">{look.title || look.preset.label}</Text>
-              {look.error ? <MessageBar intent="error"><MessageBarBody>{look.error}</MessageBarBody></MessageBar> : <pre className={s.lines}>{look.lines.join('\n') || 'Sin datos ahora mismo.'}</pre>}
-            </>
-          ) : <Spinner size="tiny" label="Pidiendo tus datos…" />)}
-        </>
-      )}
-
-      <Text weight="semibold">Explorar la API</Text>
       <form className={s.row} onSubmit={(e) => { e.preventDefault(); call(); }}>
         <Field className={s.grow} label="Ruta" hint={`Solo lee: pide ${conn.baseUrl} + esta ruta.`}>
           <Input value={path} placeholder="/api/…" onChange={(_, d) => setPath(d.value)} />

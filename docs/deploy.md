@@ -82,7 +82,9 @@ npm run dev
 | `GET /opds…` + HTTP Basic (usuario cualquiera, contraseña = código) | lector | La biblioteca como catálogo OPDS 1.2, solo lectura. Al terminar una descarga, el libro sale de «Para el lector». |
 | `GET /api/devices/{id}/sleep-shown` | web (Auth0) | La última imagen de reposo entregada al lector, tal como la tiene en pantalla. |
 | `GET/PATCH/DELETE /api/devices…`, `POST /api/devices/claim` | web (Auth0) | Gestionar lectores y sus pantallas. |
-| `/api/connections…`, `/api/sources…` | web (Auth0) | Conexiones (Negentropix, MyLife, APIs con clave) y datos (ruta + selección JSON, caché, tamaño máximo). |
+| `GET /api/apps`, `PUT /api/apps/{key}` `{on}` | web (Auth0) | Las apps de Negentropix Systems: vienen apagadas. Apagar conserva el permiso, pero no se lee nada de ella. |
+| `GET /api/apps/{key}/catalog`, `POST …/catalog/{id}/preview`, `POST …/catalog/{id}/save` | web (Auth0) | Qué datos ofrece cada app ([catalog.md](catalog.md)), una muestra y guardarlo como dato. |
+| `/api/connections…`, `/api/sources…` | web (Auth0) | APIs de terceros con clave opcional, y datos guardados (ruta + selección JSON, o un conjunto del catálogo con sus campos; caché y tamaño máximo). |
 
 Una pantalla `{"type": "data", "sourceId": "src_…", "title"?}` muestra un dato: en el feed llega con `lines` (texto listo para dibujar) y además `data` (el JSON) o `error`. Cada dato se guarda en caché según su *Refrescar cada*, así el lector puede preguntar seguido sin cargar tus apps.
 

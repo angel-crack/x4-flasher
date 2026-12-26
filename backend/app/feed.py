@@ -20,9 +20,9 @@ from zoneinfo import ZoneInfo
 
 from fastapi import Request
 
-from .config import Settings
+from .config import Settings, get_settings
 from .connectors import ConnectorError, fetch, select
-from .presets import APPS, PRESETS, Ctx, preset_screen
+from .presets import APPS, PRESETS, TITLE_WIDTH, Ctx, clip, money, preset_screen
 from .sleep import custom_widgets, sleep_screen_indexes, sleep_settings
 
 MAX_LINES = 40
@@ -118,12 +118,72 @@ def data_screen(screen: dict, result: dict | None) -> dict:
         return {"type": "data", "title": screen.get("title") or "Dato", "lines": ["Ese dato ya no existe."], "error": "missing"}
     out = {"type": "data", "title": screen.get("title") or result["name"]}
     if result["ok"]:
-        out["lines"] = to_lines(result["data"])
+        fields = result.get("fields")
+        out["lines"] = field_lines(result["data"], fields) if fields else to_lines(result["data"])
         out["data"] = result["data"]
     else:
         out["lines"] = ["No se pudo actualizar:", result["error"]]
         out["error"] = result["error"]
     return out
+
+
+NUMBERS = ("number", "money", "percent", "minutes")
+
+
+def format_value(value: object, kind: str, now: datetime) -> str:
+    """One catalog field as a person reads it, or "" when there is nothing to say."""
+    if value is None or value == "":
+        return ""
+    if kind == "boolean":
+        return "sí" if value else "no"
+    if kind in NUMBERS and isinstance(value, (int, float)):
+        if kind == "money":
+            return money(round(value * 100))
+        if kind == "minutes":
+            hours, minutes = divmod(round(value), 60)
+            return f"{hours} h {minutes} min" if hours and minutes else f"{hours} h" if hours else f"{minutes} min"
+        text = f"{value:,.2f}".rstrip("0").rstrip(".").replace(",", " ").replace(".", ",").replace(" ", ".")
+        return f"{text} %" if kind == "percent" else text
+    if kind in ("date", "datetime"):
+        try:
+            when = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        except ValueError:
+            return str(value)
+        if when.tzinfo:
+            when = when.astimezone(now.tzinfo)
+        day = "hoy" if when.date() == now.date() else "mañana" if when.date() == now.date() + timedelta(days=1) else f"{when.day} {MONTHS[when.month - 1]}"
+        if when.date().year != now.year:
+            day += f" {when.year}"
+        return day if kind == "date" else f"{when:%H:%M}" if day == "hoy" else f"{day} {when:%H:%M}"
+    return str(value)
+
+
+def field_lines(data: object, fields: list[dict], now: datetime | None = None) -> list[str]:
+    """A list: one line per record, its main number (the first) flush right (two spaces do that). A record: a line per field."""
+    now = now or datetime.now(ZoneInfo(get_settings().default_timezone))
+    if isinstance(data, dict):
+        found = [(f["label"], format_value(data.get(f["key"]), f["type"], now)) for f in fields]
+        return [f"{label}  {text}" for label, text in found if text][:MAX_LINES] or ["(vacío)"]
+    lines = []
+    for item in data if isinstance(data, list) else []:
+        if not isinstance(item, dict):
+            continue
+        texts = []
+        for f in fields:
+            value = item.get(f["key"])
+            if f["type"] == "boolean":  # "Pagado" says it; "sí" alone doesn't
+                text = f["label"] if value else ""
+            else:
+                text = format_value(value, f["type"], now)
+                # A bare number means nothing without its name, unless it opens the line.
+                if f["type"] == "number" and text and texts:
+                    text = f"{f['label'].lower()} {text}"
+            if text:
+                texts.append((clip(text, TITLE_WIDTH), f["type"] in NUMBERS))
+        right = next((i for i in range(1, len(texts)) if texts[i][1]), None)
+        left = " · ".join(t for i, (t, _) in enumerate(texts) if i != right)
+        lines.append((clip(left, TITLE_WIDTH) + (f"  {texts[right][0]}" if right is not None else "")) or "—")
+    return lines[:MAX_LINES] or ["Nada por ahora."]
 
 
 def _scalar(v: object) -> str:
@@ -182,6 +242,9 @@ async def source_data(request: Request, source: dict, *, force: bool = False) ->
         if status >= 400:
             raise ConnectorError(f"HTTP {status}")
         data = select(body, source.get("select") or "")
+        if fields := [f["key"] for f in source.get("fields") or []]:
+            keep = lambda x: {k: x.get(k) for k in fields} if isinstance(x, dict) else x  # noqa: E731
+            data = [keep(x) for x in data] if isinstance(data, list) else keep(data)
         size = len(json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode())
         if size > source["maxBytes"]:
             raise ConnectorError(f"{size} bytes, more than the {source['maxBytes']} allowed: narrow it with a selection")
@@ -194,6 +257,8 @@ async def source_data(request: Request, source: dict, *, force: bool = False) ->
 
 def _public(source: dict, entry: dict) -> dict:
     out = {"id": source["_id"], "name": source["name"], "ok": entry["ok"], "fetchedAt": entry["fetchedAt"].isoformat()}
+    if source.get("fields"):
+        out["fields"] = source["fields"]
     if "status" in entry:
         out["status"] = entry["status"]
     if entry["ok"]:

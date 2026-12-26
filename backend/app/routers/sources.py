@@ -11,6 +11,16 @@ from ..feed import data_screen, source_data
 router = APIRouter(prefix="/api/sources", tags=["sources"])
 
 
+MAX_BYTES = 65_536
+
+
+class SourceField(BaseModel):
+    """A field kept from each record, and how to write it (see feed.format_value)."""
+    key: str = Field(min_length=1, max_length=60)
+    label: str = Field(min_length=1, max_length=60)
+    type: str = Field(default="text", max_length=20)
+
+
 class SourceIn(BaseModel):
     name: str = Field(min_length=1, max_length=60)
     connectionId: str = Field(min_length=1, max_length=40)
@@ -19,11 +29,14 @@ class SourceIn(BaseModel):
     select: str = Field(default="", max_length=200, pattern=r"^(/.*)?$")
     refreshSeconds: int = Field(default=300, ge=30, le=86_400)
     # The X4 has little RAM: refuse answers bigger than this (after the selection).
-    maxBytes: int = Field(default=8_192, ge=256, le=65_536)
+    maxBytes: int = Field(default=8_192, ge=256, le=MAX_BYTES)
+    # Data from an app's catalog (see apps.py): which one, and the fields chosen.
+    dataset: str | None = Field(default=None, max_length=60)
+    fields: list[SourceField] = Field(default_factory=list, max_length=40)
 
 
 def public(doc: dict) -> dict:
-    return {k: doc.get(k) for k in ("name", "connectionId", "path", "select", "refreshSeconds", "maxBytes")} | {
+    return {k: doc.get(k) for k in ("name", "connectionId", "path", "select", "refreshSeconds", "maxBytes", "dataset", "fields")} | {
         "id": doc["_id"], "createdAt": iso(doc.get("createdAt")),
     }
 

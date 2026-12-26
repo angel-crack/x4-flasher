@@ -6,6 +6,8 @@ import {
 import { Add20Regular, Eye20Regular, PersonCircle24Regular, TabletSpeaker24Regular } from '@fluentui/react-icons';
 import ApiExplorer from './ApiExplorer.jsx';
 import BooksSection from './BooksSection.jsx';
+import DataCatalog from './DataCatalog.jsx';
+import OwnApps from './OwnApps.jsx';
 import Section from './Section.jsx';
 import FormDialog from './FormDialog.jsx';
 import ReaderCard from './ReaderCard.jsx';
@@ -50,6 +52,7 @@ export default function DevicesPage() {
   const auth = useAuth();
   const api = useApi();
   const [devices, setDevices] = useState(null);
+  const [apps, setApps] = useState([]);
   const [connections, setConnections] = useState([]);
   const [sources, setSources] = useState([]);
   const [presets, setPresets] = useState([]);
@@ -67,7 +70,8 @@ export default function DevicesPage() {
 
   const load = useCallback(async () => {
     try {
-      const [d, c, src, pr] = await Promise.all([api('devices'), api('connections'), api('sources'), api('presets')]);
+      const [d, a, c, src, pr] = await Promise.all([api('devices'), api('apps'), api('connections'), api('sources'), api('presets')]);
+      setApps(a);
       setDevices(d);
       setPresets(pr);
       setConnections(c);
@@ -122,6 +126,8 @@ export default function DevicesPage() {
       setError(e.message);
     }
   };
+
+  const saved = async (name) => { await load(); setNotice({ intent: 'success', text: `«${name}» guardado en Datos.` }); };
 
   const remove = async (d) => {
     const go = await ask({
@@ -178,12 +184,14 @@ export default function DevicesPage() {
       </Section>}
 
       {section === 'libros' && <BooksSection api={api} ask={ask} />}
-      {section === 'conexiones' && <><Connections api={api} connections={connections} sources={sources} reload={load} ask={ask} setNotice={setNotice}
-        connectEnabled={!!auth.config?.connectEnabled} justConnected={justConnected}
-        onExplore={(c) => { setExploring({ id: c.id }); document.getElementById('explorar')?.scrollIntoView({ behavior: 'smooth' }); }} />
-        <div id="explorar"><ApiExplorer api={api} connections={connections} presets={presets} start={exploring}
-          onSaved={async (name) => { await load(); setNotice({ intent: 'success', text: `«${name}» guardado en Datos.` }); }} /></div></>}
-      {section === 'datos' && <Sources api={api} connections={connections} sources={sources} devices={devices || []} reload={load} ask={ask} setNotice={setNotice} />}
+      {section === 'conexiones' && <>
+        <OwnApps api={api} apps={apps} reload={load} ask={ask} setNotice={setNotice} connectEnabled={!!auth.config?.connectEnabled} justConnected={justConnected} />
+        <DataCatalog api={api} apps={apps} sources={sources} onSaved={saved} />
+        <Connections api={api} connections={connections.filter((c) => !c.app)} sources={sources} reload={load} ask={ask} setNotice={setNotice}
+          onExplore={(c) => { setExploring({ id: c.id }); document.getElementById('explorar')?.scrollIntoView({ behavior: 'smooth' }); }} />
+        <div id="explorar"><ApiExplorer api={api} connections={connections.filter((c) => !c.app)} start={exploring} onSaved={saved} /></div>
+      </>}
+      {section === 'datos' && <Sources api={api} apps={apps} connections={connections} sources={sources} devices={devices || []} reload={load} ask={ask} setNotice={setNotice} />}
 
       {pairOpen && <PairDialog onClose={(changed) => { setPairOpen(false); if (changed) load(); }} />}
       {editing && <ScreensEditor device={editing} sources={sources} presets={presets} onClose={(changed) => { setEditing(null); if (changed) load(); }} />}
