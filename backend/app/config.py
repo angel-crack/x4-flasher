@@ -56,6 +56,10 @@ class Settings(BaseSettings):
     default_refresh_minutes: int = 15
     default_timezone: str = "America/Bogota"
 
+    # --- Library (EPUBs, kept in the database) ---
+    library_max_mb: int = 500
+    book_max_mb: int = 50
+
     # --- Web app ---
     # Built frontend (Vite `dist/`). Served at / when the folder exists.
     static_dir: Path = Path(__file__).resolve().parent.parent / "static"

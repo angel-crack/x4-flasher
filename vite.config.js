@@ -7,5 +7,5 @@ export default defineConfig({
   base: './',
   plugins: [react()],
   build: { chunkSizeWarningLimit: 1500 },
-  server: { proxy: { '/api': 'http://localhost:8000' } },
+  server: { proxy: { '/api': 'http://localhost:8000', '/opds': 'http://localhost:8000' } },
 });

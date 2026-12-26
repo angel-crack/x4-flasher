@@ -91,6 +91,13 @@ function renderInput(f, value, onChange, s) {
         </div>
       );
     }
+    case 'suggest': // free text with ideas
+      return (
+        <>
+          <Input list={`ideas-${f.key}`} maxLength={f.maxLength} value={value ?? ''} placeholder={f.placeholder} onChange={(_, d) => onChange(d.value)} />
+          <datalist id={`ideas-${f.key}`}>{f.options.map((o) => <option key={o} value={o} />)}</datalist>
+        </>
+      );
     default:
       return <Input type={f.type === 'password' ? 'password' : 'text'} value={value ?? ''} placeholder={f.placeholder} onChange={(_, d) => onChange(d.value)} />;
   }

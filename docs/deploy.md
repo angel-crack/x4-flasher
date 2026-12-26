@@ -77,6 +77,9 @@ npm run dev
 | `POST /api/devices/{id}/sleep-use` `{designId}`, `POST …/sleep-gallery` | web (Auth0) | Poner un diseño en el lector (`null` = pantalla automática) y las miniaturas con datos de hoy. |
 | `POST /api/devices/{id}/page-preview` `{screen, page, total}` | web (Auth0) | Una página de «Pantallas eink» sin guardar, dibujada como la pinta el lector (`backend/app/pages.py`). Todo se dibuja con Ubuntu, la letra del lector (`backend/app/fonts/`); los emojis se quitan. |
 | `GET /api/reading/books` | web (Auth0) | Sección Libros: hoy, minutos por día (30 días) y avance, ritmo y tiempo restante de cada libro, sacados de `readingSessions`. |
+| `GET, POST /api/library`, `PATCH, DELETE /api/library/{id}`, `GET …/{id}/file` | web (Auth0) | Biblioteca de EPUB. El archivo va en GridFS (bucket `books`, dentro de la base `eink`, así que entra en su backup). Topes: `LIBRARY_MAX_MB` (500 por persona) y `BOOK_MAX_MB` (50). `doc` es el identificador que usa el lector y une cada libro con sus sesiones de lectura. |
+| `POST /api/library/access`, `DELETE /api/library/access/code` | web (Auth0) | Código del catálogo del lector: se muestra una vez y se guarda solo su hash. |
+| `GET /opds…` + HTTP Basic (usuario cualquiera, contraseña = código) | lector | La biblioteca como catálogo OPDS 1.2, solo lectura. Al terminar una descarga, el libro sale de «Para el lector». |
 | `GET /api/devices/{id}/sleep-shown` | web (Auth0) | La última imagen de reposo entregada al lector, tal como la tiene en pantalla. |
 | `GET/PATCH/DELETE /api/devices…`, `POST /api/devices/claim` | web (Auth0) | Gestionar lectores y sus pantallas. |
 | `/api/connections…`, `/api/sources…` | web (Auth0) | Conexiones (Negentropix, MyLife, APIs con clave) y datos (ruta + selección JSON, caché, tamaño máximo). |

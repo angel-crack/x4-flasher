@@ -34,3 +34,7 @@ export function download(data, filename) {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
+
+/** 95 → "1 h 35 min" */
+export const time = (min) => (min < 60 ? `${min} min` : `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ''}`);
+export const day = (d) => new Date(d).toLocaleDateString('es', { day: 'numeric', month: 'short' });

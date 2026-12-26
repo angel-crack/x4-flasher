@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Badge, Button, MessageBar, MessageBarActions, MessageBarBody, ProgressBar, Spinner, Text, makeStyles, tokens } from '@fluentui/react-components';
-import { BookOpen24Regular, DataBarVertical24Regular } from '@fluentui/react-icons';
+import { Button, MessageBar, MessageBarActions, MessageBarBody, Spinner, Text, makeStyles, tokens } from '@fluentui/react-components';
+import { DataBarVertical24Regular } from '@fluentui/react-icons';
+import Library from './Library.jsx';
 import Section from './Section.jsx';
+import { day, time } from '../lib/format.js';
 
 const useStyles = makeStyles({
   stats: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '12px' },
@@ -10,19 +12,12 @@ const useStyles = makeStyles({
   chart: { display: 'flex', alignItems: 'flex-end', gap: '3px', height: '96px', borderBottom: `1px solid ${tokens.colorNeutralStroke1}` },
   bar: { flex: 1, minHeight: '2px', backgroundColor: tokens.colorNeutralStroke1, borderRadius: '2px 2px 0 0' },
   axis: { display: 'flex', justifyContent: 'space-between' },
-  list: { display: 'flex', flexDirection: 'column' },
-  book: { display: 'flex', flexDirection: 'column', gap: '8px', padding: '16px 0', borderTop: `1px solid ${tokens.colorNeutralStroke2}`, ':first-child': { borderTop: 'none', paddingTop: 0 } },
-  head: { display: 'flex', gap: '8px 12px', alignItems: 'baseline', flexWrap: 'wrap' },
-  grow: { flex: 1, minWidth: '180px' },
-  facts: { display: 'flex', columnGap: '16px', rowGap: '2px', flexWrap: 'wrap', color: tokens.colorNeutralForeground3 },
 });
 
-const time = (min) => (min < 60 ? `${min} min` : `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ''}`);
-const day = (d) => new Date(d).toLocaleDateString('es', { day: 'numeric', month: 'short' });
 const localDay = (iso) => new Date(`${iso}T12:00:00`);
 
-/** What has been read on the readers: the last 30 days, and each book. */
-export default function BooksSection({ api }) {
+/** What has been read on the readers in the last 30 days, and the library. */
+export default function BooksSection({ api, ask }) {
   const s = useStyles();
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
@@ -48,28 +43,7 @@ export default function BooksSection({ api }) {
           <div className={s.axis}><Text size={200} className={s.muted}>{day(localDay(data.days[0].date))}</Text><Text size={200} className={s.muted}>En azul, los días que cumpliste la meta</Text><Text size={200} className={s.muted}>hoy</Text></div>
         </div>
       </Section>
-      <Section icon={<BookOpen24Regular />} title="Libros" description="Los que has abierto en el lector, con su avance.">
-        {!data.books.length && <Text className={s.muted}>Todavía no hay sesiones de lectura. Aparecen solas cuando lees más de un minuto y el lector sincroniza.</Text>}
-        <div className={s.list}>
-          {data.books.map((b) => (
-            <div key={b.id} className={s.book} data-book={b.id}>
-              <div className={s.head}>
-                <div className={s.grow}><Text weight="semibold" size={400}>{b.title || 'Sin título'}</Text>{b.author && <Text className={s.muted}> · {b.author}</Text>}</div>
-                {b.pct >= 99 ? <Badge appearance="tint" color="success">Terminado</Badge> : <Text weight="semibold">{b.pct} %</Text>}
-              </div>
-              <ProgressBar value={b.pct / 100} thickness="large" aria-label={`Avance de ${b.title}`} />
-              <Text size={200} className={s.facts}>
-                <span>{time(b.minutes)}</span>
-                <span>{b.pages} páginas</span>
-                <span>{b.sessions === 1 ? '1 sesión' : `${b.sessions} sesiones`} en {b.days === 1 ? '1 día' : `${b.days} días`}</span>
-                {b.pagesPerHour > 0 && <span>{b.pagesPerHour} páginas por hora</span>}
-                {b.leftMinutes > 0 && <span>faltan unas {time(b.leftMinutes)}</span>}
-                <span>última vez: {day(b.last * 1000)}</span>
-              </Text>
-            </div>
-          ))}
-        </div>
-      </Section>
+      <Library api={api} ask={ask} reading={data.books} />
     </>
   );
 }

@@ -177,7 +177,7 @@ export default function DevicesPage() {
         )}
       </Section>}
 
-      {section === 'libros' && <BooksSection api={api} />}
+      {section === 'libros' && <BooksSection api={api} ask={ask} />}
       {section === 'conexiones' && <><Connections api={api} connections={connections} sources={sources} reload={load} ask={ask} setNotice={setNotice}
         connectEnabled={!!auth.config?.connectEnabled} justConnected={justConnected}
         onExplore={(c) => { setExploring({ id: c.id }); document.getElementById('explorar')?.scrollIntoView({ behavior: 'smooth' }); }} />

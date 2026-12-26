@@ -74,16 +74,18 @@ function DevAuth({ devEmail, config, children }) {
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
-/** fetch for the signed-in API: JSON in and out, errors carry the server's detail. */
+/** fetch for the signed-in API: JSON in and out (or a `file` in, a `blob` out), errors carry the server's detail. */
 export function useApi() {
   const { headers } = useAuth();
-  return useCallback(async (path, { method = 'GET', body } = {}) => {
+  return useCallback(async (path, { method = 'GET', body, file, blob } = {}) => {
     const res = await fetch(`api/${path}`, {
       method,
-      headers: { ...(await headers()), ...(body ? { 'Content-Type': 'application/json' } : {}) },
-      body: body ? JSON.stringify(body) : undefined,
+      headers: { ...(await headers()), ...(body ? { 'Content-Type': 'application/json' } : {}),
+        ...(file ? { 'Content-Type': 'application/epub+zip', 'X-File-Name': encodeURIComponent(file.name) } : {}) },
+      body: file || (body ? JSON.stringify(body) : undefined),
     });
     if (res.status === 204) return null;
+    if (blob && res.ok) return res.blob();
     const data = await res.json().catch(() => null);
     if (!res.ok) {
       const d = data?.detail;

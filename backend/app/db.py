@@ -43,3 +43,6 @@ async def ensure_indexes(db: AsyncDatabase) -> None:
     await db.readingSessions.create_index([("ownerSub", ASCENDING), ("id", ASCENDING)], unique=True, name="owner_id_unique")
     await db.readingSessions.create_index([("ownerSub", ASCENDING), ("start", ASCENDING)], name="owner_start")
     await db.readingSessions.create_index([("ownerSub", ASCENDING), ("relayed", ASCENDING)], name="owner_relayed")
+    # The library: a file once per person, and the reader's code to browse it.
+    await db.books.create_index([("ownerSub", ASCENDING), ("doc", ASCENDING)], unique=True, name="owner_doc_unique")
+    await db.catalogAccess.create_index([("codeHash", ASCENDING)], unique=True, name="code_unique")
