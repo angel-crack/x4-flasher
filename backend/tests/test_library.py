@@ -26,14 +26,11 @@ def epub(title="Título de prueba", author="Ana Ejemplo", cover=True, extra=None
         '<manifest><item id="c1" href="img/mi%20portada.png" media-type="image/png"/></manifest></package>')
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w") as z:
-        z.writestr("mimetype", "application/epub+zip")
-        z.writestr("META-INF/container.xml", '<container xmlns="urn:x"><rootfiles><rootfile full-path="OEBPS/a.opf"/></rootfiles></container>')
-        z.writestr("OEBPS/a.opf", opf)
-        if cover:
-            z.writestr("OEBPS/img/mi portada.png", img.getvalue())
-        z.writestr("relleno", b"x" * pad)
-        for k, v in (extra or {}).items():
-            z.writestr(k, v)
+        files = {"mimetype": "application/epub+zip",
+                 "META-INF/container.xml": '<container xmlns="urn:x"><rootfiles><rootfile full-path="OEBPS/a.opf"/></rootfiles></container>',
+                 "OEBPS/a.opf": opf, **({"OEBPS/img/mi portada.png": img.getvalue()} if cover else {}), "relleno": b"x" * pad, **(extra or {})}
+        for k, v in files.items():
+            z.writestr(zipfile.ZipInfo(k), v)  # a fixed date: the same book has the same bytes a second later
     return out.getvalue()
 
 
